@@ -632,7 +632,6 @@ async function loopLive($: Dollar, guard: LoopGuard, fresh?: FactoryState): Prom
 }
 
 async function pause($: Dollar, state: FactoryState, rawReason: string, byPerson = false, override: Partial<FactoryState> = {}, guard?: LoopGuard): Promise<boolean> {
-  dropStartSkill()
   if (!guard) loopEpoch++
   const reason = cleanText(rawReason)
   const ts = await stamp($)
@@ -646,6 +645,7 @@ async function pause($: Dollar, state: FactoryState, rawReason: string, byPerson
     }
   })
   if (guard && !saved) return false
+  dropStartSkill()
   await settle($, !byPerson && (isFactoryTurn || launchedHere !== null || expectReport))
   await releaseLock($)
   toast($, `factory paused: ${reason}`, { timeoutMs: 8000 })
@@ -2394,7 +2394,7 @@ export const register: Register = (on, _options) => {
     if (byPersonPrompt && isStartSkillPrompt(e.text)) {
       startSkillAsked = true
       startSkillTurnId = null
-    } else if (byPersonPrompt || startSkillTurnId === null) dropStartSkill()
+    } else if (byPersonPrompt || (startSkillTurnId === null && e.turnId === undefined)) dropStartSkill()
     if (['composer', 'bridge', 'sdk'].includes(e.origin.kind) && e.text.trimStart().startsWith('/') && !/^\/factory(-|\s|$)/.test(e.text.trimStart()) && markOwner !== null) {
       await settle($, true)
       personSlash = true

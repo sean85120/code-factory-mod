@@ -3254,3 +3254,16 @@ test('a start skill prompt that never got its turn is dropped by the next prompt
   await mainTurn($, { turnId: 'sk' })
   expect(fx.state().autopilot).toBe(false)
 })
+
+test('a start skill typed over a running turn survives a notification delivered into that turn', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  await $.turn.start({ text: 'my own work', turnId: 'w1' } as never)
+  await $.prompt.submit({ text: '/code-factory:start', origin: { kind: 'composer' }, turnId: 'w1' } as never)
+  await $.prompt.submit({ text: 'background task finished', origin: { kind: 'task-notification' }, turnId: 'w1' } as never)
+  await mainTurn($, { turnId: 'w1' })
+  expect(fx.state().autopilot).toBe(false)
+  await $.turn.start({ text: '/code-factory:start', turnId: 'sk' } as never)
+  await mainTurn($, { turnId: 'sk' })
+  expect(fx.state().autopilot).toBe(true)
+})
