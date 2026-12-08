@@ -330,6 +330,21 @@ test('a reviewModel setting requires the reviewer on exactly that model', async 
   expect(JSON.parse(files['state.json']!).reviewAgentId).toBe(ID)
 })
 
+test('a reviewModel changed in settings.json after approval pauses the loop instead of launching that reviewer', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const text = JSON.stringify({ ...SETTINGS, reviewModel: 'fable' })
+  const settings = parseSettings(text).settings
+  const files = setup($, on, { autopilot: true, current: 'T-001', approvedHash: decisionsHash(settings, parseTodo(TODO)) }, `Async agent launched successfully.\nagentId: ${ID}`, { '.factory/settings.json': text })
+  files['settings.json'] = JSON.stringify({ ...SETTINGS, reviewModel: 'haiku' })
+  const flipped = parseSettings(files['settings.json']!).settings
+  const prompt = reviewAgentPrompt(flipped, branchFor({ id: 'T-001', title: 'First' }))
+  const r = await $.tool.call({ tool: 'Agent', description: 'review', prompt, subagent_type: 'general-purpose', model: 'haiku' } as never)
+  expect(JSON.stringify(r)).toContain('paused')
+  const after = JSON.parse(files['state.json']!)
+  expect(after.reviewAgentId ?? null).toBeNull()
+  expect(after.autopilot).toBe(false)
+})
+
 test('nothing but the reviewer may commit, push or edit code while an async review is pending', async ($, on) => {
   mock.clock(on, { now: 1_000_000 })
   setup($, on, { autopilot: true, current: 'T-001' }, `Async agent launched successfully.\nagentId: ${ID}`)

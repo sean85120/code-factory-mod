@@ -3214,12 +3214,28 @@ test('the start skill starts nothing when its turn is interrupted', async ($, on
   expect(fx.state().autopilot).toBe(false)
 })
 
-test('the start skill starts nothing when no turn follows the typed prompt in time', async ($, on) => {
-  const clock = mock.clock(on, { now: 1_000_000 })
+test('the start skill binds only to its own turn: a queued skill turn still starts, other turns never do', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
   const fx = setup($, on)
   await $.prompt.submit({ text: '/code-factory:start', origin: { kind: 'composer' } } as never)
-  await clock.advance(6000)
-  await $.turn.start({ text: 'later', turnId: 'l1' } as never)
-  await mainTurn($, { turnId: 'l1' })
+  await $.turn.start({ text: 'review finished', turnId: 'n1' } as never)
+  await mainTurn($, { turnId: 'n1' })
   expect(fx.state().autopilot).toBe(false)
+  await $.turn.start({ text: '/code-factory:start', turnId: 'sk' } as never)
+  await mainTurn($, { turnId: 'sk' })
+  expect(fx.state().autopilot).toBe(true)
+})
+
+test('a slow dashboard open after the start skill does not let the skill turn submit a second prompt', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  on('ui.open', async () => {
+    await clock.advance(400)
+    return { value: { isPlaced: true } }
+  })
+  await $.prompt.submit({ text: '/code-factory:start', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: '/code-factory:start', turnId: 'sk' } as never)
+  await mainTurn($, { turnId: 'sk' })
+  await clock.advance(2000)
+  expect(fx.live.submitted.filter(t => t.includes('T-001')).length).toBe(1)
 })

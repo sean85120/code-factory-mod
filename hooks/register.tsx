@@ -76,6 +76,7 @@ import {
   isSafeBranchName,
   isRoadmapDone,
   isStartSkillPrompt,
+  isStartSkillTurn,
   ISSUE_QUERY,
   MAX_DESIGN_TRIES,
   WATCH_INTERVAL_MS,
@@ -204,7 +205,6 @@ let slashTurnId: string | null = null
 let slashGen = 0
 let startSkillAsked = false
 let startSkillTurnId: string | null = null
-let startSkillGen = 0
 const SLASH_TURN_WAIT_MS = 5000
 let unreadableToasted = false
 
@@ -2305,8 +2305,11 @@ export const register: Register = (on, _options) => {
     if (!e.agentId && startSkillAsked && startSkillTurnId !== null && e.turnId === startSkillTurnId) {
       startSkillAsked = false
       startSkillTurnId = null
-      if (e.reason === 'answer' && !isFactoryTurn) toast($, (await startCmd($)).text, { timeoutMs: 10000 })
-      else toast($, 'factory: /code-factory:start did not finish its turn; nothing started (/factory-start starts the loop)')
+      if (e.reason === 'answer' && !isFactoryTurn) {
+        toast($, (await startCmd($)).text, { timeoutMs: 10000 })
+        return out
+      }
+      toast($, 'factory: /code-factory:start did not finish its turn; nothing started (/factory-start starts the loop)')
     }
     await refreshView($)
     if (e.agentId) {
@@ -2382,10 +2385,6 @@ export const register: Register = (on, _options) => {
     if (['composer', 'bridge', 'sdk'].includes(e.origin.kind) && isStartSkillPrompt(e.text)) {
       startSkillAsked = true
       startSkillTurnId = null
-      const gen = ++startSkillGen
-      $.clock.after(SLASH_TURN_WAIT_MS, () => {
-        if (gen === startSkillGen && startSkillTurnId === null) startSkillAsked = false
-      })
     }
     if (['composer', 'bridge', 'sdk'].includes(e.origin.kind) && e.text.trimStart().startsWith('/') && !/^\/factory(-|\s|$)/.test(e.text.trimStart()) && markOwner !== null) {
       await settle($, true)
@@ -2405,7 +2404,7 @@ export const register: Register = (on, _options) => {
     lastActivityAt = await stamp($)
     mainTurnOpen = true
     if (personSlash && slashTurnId === null) slashTurnId = e.turnId
-    if (startSkillAsked && startSkillTurnId === null) startSkillTurnId = e.turnId
+    if (startSkillAsked && startSkillTurnId === null && isStartSkillTurn(e.text)) startSkillTurnId = e.turnId
     if (issueTurn !== null && issueTurn.turnId === null && e.text.startsWith(issueTurn.label)) issueTurn.turnId = e.turnId
     return next(e)
   })
@@ -2450,6 +2449,11 @@ export const register: Register = (on, _options) => {
       const snap = await load($)
       const isLive = snap.state.approved && !(await lockedByOther($)) && (snap.state.autopilot || isArmed)
       if (!isLive) return next(e)
+      const problem = await integrityProblem(snap)
+      if (problem) {
+        await pause($, snap.state, problem)
+        return deny(`code-factory: paused, ${problem}.`)
+      }
       const item = snap.items.find(i => i.id === snap.state.current)
       if (e.agentId !== undefined || !item) {
         return deny('code-factory: the review agent is started once, by the main loop, for the current item.')

@@ -1244,6 +1244,12 @@ export function isStartSkillPrompt(text: string): boolean {
   return new RegExp(`^/${START_SKILL}(\\s|$)`).test(text.trimStart())
 }
 
+export const START_SKILL_HEADING = '# Start the code factory'
+
+export function isStartSkillTurn(text: string): boolean {
+  return isStartSkillPrompt(text) || text.includes(START_SKILL_HEADING)
+}
+
 export const SECURITY_PATHS = 'auth, privacy, deletion, payment, CI workflows or installers'
 
 export type ReviewSpawnFields = {
