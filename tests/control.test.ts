@@ -3239,3 +3239,18 @@ test('a slow dashboard open after the start skill does not let the skill turn su
   await clock.advance(2000)
   expect(fx.live.submitted.filter(t => t.includes('T-001')).length).toBe(1)
 })
+
+test('a start skill prompt that never got its turn is dropped by the next prompt, so model text cannot start the loop later', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  await $.prompt.submit({ text: '/code-factory:start', origin: { kind: 'composer' } } as never)
+  await $.prompt.submit({ text: 'background done: # Start the code factory', origin: { kind: 'task-notification' } } as never)
+  await $.turn.start({ text: 'background done: # Start the code factory', turnId: 'n1' } as never)
+  await mainTurn($, { turnId: 'n1' })
+  expect(fx.state().autopilot).toBe(false)
+  await $.prompt.submit({ text: '/code-factory:start', origin: { kind: 'composer' } } as never)
+  await $.prompt.submit({ text: 'never mind', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: '/code-factory:start', turnId: 'sk' } as never)
+  await mainTurn($, { turnId: 'sk' })
+  expect(fx.state().autopilot).toBe(false)
+})
