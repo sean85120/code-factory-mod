@@ -75,6 +75,7 @@ import {
   roadmapExpired,
   isSafeBranchName,
   isRoadmapDone,
+  isStartSkillPrompt,
   ISSUE_QUERY,
   MAX_DESIGN_TRIES,
   WATCH_INTERVAL_MS,
@@ -167,6 +168,7 @@ import {
   promoteProposed,
   releasePrompt,
   reviewAgentPrompt,
+  reviewSpawnProblem,
   stageAfter,
   summarize,
   testWeakening,
@@ -200,6 +202,9 @@ let roadmapPending = false
 let personSlash = false
 let slashTurnId: string | null = null
 let slashGen = 0
+let startSkillAsked = false
+let startSkillTurnId: string | null = null
+let startSkillGen = 0
 const SLASH_TURN_WAIT_MS = 5000
 let unreadableToasted = false
 
@@ -2297,6 +2302,12 @@ export const register: Register = (on, _options) => {
       slashTurnId = null
       if (isSlashTurn && markOwner !== null) await rebaseOpenMark($)
     }
+    if (!e.agentId && startSkillAsked && startSkillTurnId !== null && e.turnId === startSkillTurnId) {
+      startSkillAsked = false
+      startSkillTurnId = null
+      if (e.reason === 'answer' && !isFactoryTurn) toast($, (await startCmd($)).text, { timeoutMs: 10000 })
+      else toast($, 'factory: /code-factory:start did not finish its turn; nothing started (/factory-start starts the loop)')
+    }
     await refreshView($)
     if (e.agentId) {
       const wasReviewer = (await readState($)).reviewAgentId === e.agentId
@@ -2368,6 +2379,14 @@ export const register: Register = (on, _options) => {
       expectReport = false
       if (issueTurn !== null) issueTurn.voided = true
     }
+    if (['composer', 'bridge', 'sdk'].includes(e.origin.kind) && isStartSkillPrompt(e.text)) {
+      startSkillAsked = true
+      startSkillTurnId = null
+      const gen = ++startSkillGen
+      $.clock.after(SLASH_TURN_WAIT_MS, () => {
+        if (gen === startSkillGen && startSkillTurnId === null) startSkillAsked = false
+      })
+    }
     if (['composer', 'bridge', 'sdk'].includes(e.origin.kind) && e.text.trimStart().startsWith('/') && !/^\/factory(-|\s|$)/.test(e.text.trimStart()) && markOwner !== null) {
       await settle($, true)
       personSlash = true
@@ -2386,6 +2405,7 @@ export const register: Register = (on, _options) => {
     lastActivityAt = await stamp($)
     mainTurnOpen = true
     if (personSlash && slashTurnId === null) slashTurnId = e.turnId
+    if (startSkillAsked && startSkillTurnId === null) startSkillTurnId = e.turnId
     if (issueTurn !== null && issueTurn.turnId === null && e.text.startsWith(issueTurn.label)) issueTurn.turnId = e.turnId
     return next(e)
   })
@@ -2437,9 +2457,8 @@ export const register: Register = (on, _options) => {
       if (normalizeText(e.prompt) !== normalizeText(reviewAgentPrompt(snap.settings, branchFor(item)))) {
         return deny('code-factory: pass the review prompt from the work item exactly as written, without changes.')
       }
-      if ((e.subagent_type !== undefined && e.subagent_type !== 'general-purpose') || e.model !== undefined || e.name !== undefined || e.isolation !== undefined || e.mode !== undefined || e.team_name !== undefined) {
-        return deny('code-factory: start the review agent as a plain general-purpose agent, without a custom type, model, name, mode, team or isolation.')
-      }
+      const spawnProblem = reviewSpawnProblem(e, snap.settings)
+      if (spawnProblem) return deny(spawnProblem)
       if (snap.state.reviewRounds >= snap.settings.maxReviewRounds) {
         return deny(`code-factory: ${snap.settings.maxReviewRounds} review rounds are used up for ${item.id}; write .factory/blocked/${item.id}.md and stop.`)
       }

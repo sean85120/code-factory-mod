@@ -3180,3 +3180,46 @@ test('an unsafe baseBranch never reaches a git checkout, but the merge is still 
   expect(fx.live.ran.some(c => c.startsWith('git checkout'))).toBe(false)
   expect(fx.live.ran.some(c => c.startsWith('git merge'))).toBe(false)
 })
+
+test('/code-factory:start typed by the person starts the loop once its own turn ends', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  await $.prompt.submit({ text: '/code-factory:start', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: '/code-factory:start', turnId: 'sk' } as never)
+  expect(fx.state().autopilot).toBe(false)
+  await mainTurn($, { turnId: 'sk' })
+  expect(fx.state().autopilot).toBe(true)
+  await clock.advance(1000)
+  expect(fx.live.submitted.some(t => t.includes('T-001'))).toBe(true)
+})
+
+test('the start skill starts nothing when no typed prompt armed it', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  await $.turn.start({ text: 'model turn', turnId: 'm1' } as never)
+  await mainTurn($, { turnId: 'm1' })
+  expect(fx.state().autopilot).toBe(false)
+  await $.prompt.submit({ text: '/code-factory:startle', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: '/code-factory:startle', turnId: 'x1' } as never)
+  await mainTurn($, { turnId: 'x1' })
+  expect(fx.state().autopilot).toBe(false)
+})
+
+test('the start skill starts nothing when its turn is interrupted', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  await $.prompt.submit({ text: '/code-factory:start', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: '/code-factory:start', turnId: 'sk' } as never)
+  await mainTurn($, { turnId: 'sk', reason: 'aborted', isAborted: true })
+  expect(fx.state().autopilot).toBe(false)
+})
+
+test('the start skill starts nothing when no turn follows the typed prompt in time', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  await $.prompt.submit({ text: '/code-factory:start', origin: { kind: 'composer' } } as never)
+  await clock.advance(6000)
+  await $.turn.start({ text: 'later', turnId: 'l1' } as never)
+  await mainTurn($, { turnId: 'l1' })
+  expect(fx.state().autopilot).toBe(false)
+})

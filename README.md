@@ -80,7 +80,10 @@ And for all of them:
   (not recommended): the independent reviewer runs the slash command in the
   `reviewCommand` setting (default `/review-fix`) when it exists, and holds its
   findings to the review rules built into the plugin (severity rubric, security
-  pass on sensitive paths, size thresholds, circuit breaker). If the command
+  pass on sensitive paths, size thresholds, circuit breaker, and the
+  [pstack](https://github.com/cursor/plugins/tree/main/pstack) `/interrogate`
+  rule: a finding counts only when a failing test or a repro command, with its
+  output, proves it). If the command
   does not exist the reviewer reviews and fixes the branch itself; it reports
   `unavailable`, and the loop pauses, only when it cannot review at all.
 
@@ -393,6 +396,7 @@ In Codex every command is typed with `$` instead of `/` (`$factory-start`,
 | `/factory-design [topic]` | The design interview (run again to amend the plan) | all |
 | `/factory-approve` | Validate the plan, promote proposed items, start the loop | all |
 | `/factory-start`, `/factory-pause`, `/factory-stop` | Run or hold the loop | all |
+| `/code-factory:start` | The same as `/factory-start`, as a skill: the loop starts when the skill's one-line turn ends. Only a prompt you type starts it; the model calling the skill does nothing | Claude Code |
 | `/factory-exit` | Leave factory mode: stop the loop and hide the band, status line and dashboard | Claude Code |
 | `/factory-triage [search]` | Turn open GitHub issues into proposed items | Claude Code |
 | `/factory-watch [now]` | List open issues and what the factory would do with each; `now` acts on one | Claude Code |
@@ -408,7 +412,7 @@ In Codex every command is typed with `$` instead of `/` (`$factory-start`,
 
 The interview writes `.factory/settings.json`; you can edit it by hand and
 re-run `/factory-approve`. Settings are part of the approval, so changing one
-pauses the loop until you approve again (`reviewTimeoutMs`, `budgetUsd`, `askNextPhase`, `watchIssues` and `buildFromLabels` at their
+pauses the loop until you approve again (`reviewTimeoutMs`, and `budgetUsd`, `askNextPhase`, `watchIssues`, `buildFromLabels` and `reviewModel` at their
 defaults are the exceptions).
 
 | Setting | Default | Meaning |
@@ -428,6 +432,7 @@ defaults are the exceptions).
 | `requireReview` | `true` | Require a clean independent review for the exact commit. |
 | `reviewCommand` | `"/review-fix"` | Slash command the reviewer runs when it exists; the reviewer follows the built-in review rules either way. See [Requirements](#requirements). |
 | `maxReviewRounds` | `5` | Review passes before the reviewer stops and the item is marked blocked. `/factory-design` writes `3`. |
+| `reviewModel` | `null` | Model the reviewer runs on: `fable`, `opus`, `sonnet` or `haiku`; `null` is the session's subagent default. The factory refuses a reviewer started on any other model or with an `effort`. Claude Code only: OpenCode and Codex refuse a plan that sets it. |
 | `reviewTimeoutMs` | `1800000` | How long to wait for the reviewer's verdict (at least 60000, at most 6 hours). |
 | `contextReset` | `"clear"` | `clear`, `compact` or `none` between items. OpenCode compacts the session for `clear` and `compact`; Codex ignores it. |
 | `stopAfterVersion` | `null` | The loop stops after this version's items are done. |

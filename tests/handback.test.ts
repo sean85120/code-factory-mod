@@ -306,12 +306,27 @@ test('the review agent must be a plain general-purpose agent', async ($, on) => 
   mock.clock(on, { now: 1_000_000 })
   const files = setup($, on, { autopilot: true, current: 'T-001' }, `Async agent launched successfully.\nagentId: ${ID}`)
   const prompt = reviewAgentPrompt(parseSettings(JSON.stringify(SETTINGS)).settings, branchFor({ id: 'T-001', title: 'First' }))
-  for (const extra of [{ subagent_type: 'rigged' }, { model: 'haiku' }, { name: 'reviewer' }, { isolation: 'worktree' }, { mode: 'bypassPermissions' }, { team_name: 'x' }]) {
+  for (const extra of [{ subagent_type: 'rigged' }, { model: 'haiku' }, { name: 'reviewer' }, { isolation: 'worktree' }, { mode: 'bypassPermissions' }, { team_name: 'x' }, { effort: 'low' }]) {
     const r = await $.tool.call({ tool: 'Agent', description: 'review', prompt, ...extra } as never)
     expect(JSON.stringify(r)).toContain('plain general-purpose')
   }
   expect(JSON.parse(files['state.json']!).reviewAgentId ?? null).toBeNull()
   await $.tool.call({ tool: 'Agent', description: 'review', prompt, subagent_type: 'general-purpose' } as never)
+  expect(JSON.parse(files['state.json']!).reviewAgentId).toBe(ID)
+})
+
+test('a reviewModel setting requires the reviewer on exactly that model', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const text = JSON.stringify({ ...SETTINGS, reviewModel: 'fable' })
+  const settings = parseSettings(text).settings
+  const files = setup($, on, { autopilot: true, current: 'T-001', approvedHash: decisionsHash(settings, parseTodo(TODO)) }, `Async agent launched successfully.\nagentId: ${ID}`, { '.factory/settings.json': text })
+  const prompt = reviewAgentPrompt(settings, branchFor({ id: 'T-001', title: 'First' }))
+  for (const extra of [{}, { model: 'opus' }, { model: 'fable', effort: 'low' }, { model: 'fable', subagent_type: 'rigged' }]) {
+    const r = await $.tool.call({ tool: 'Agent', description: 'review', prompt, ...extra } as never)
+    expect(JSON.stringify(r)).toContain('with model \\"fable\\"')
+  }
+  expect(JSON.parse(files['state.json']!).reviewAgentId ?? null).toBeNull()
+  await $.tool.call({ tool: 'Agent', description: 'review', prompt, subagent_type: 'general-purpose', model: 'fable' } as never)
   expect(JSON.parse(files['state.json']!).reviewAgentId).toBe(ID)
 })
 

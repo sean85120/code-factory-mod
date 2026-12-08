@@ -433,6 +433,13 @@ test('a budget the host cannot enforce stops the loop instead of being ignored',
   assert.equal(r.prompt, undefined)
 })
 
+test('a reviewer model the host cannot choose stops the loop instead of being ignored', async () => {
+  const w = world({ settings: { reviewModel: 'fable' }, state: { autopilot: false } })
+  const r = await createFactory(hostFor(w, { name: 'Codex' })).command('factory-start', '')
+  assert.match(r.text, /reviewModel is fable, but Codex cannot start the reviewer on a chosen model/)
+  assert.equal(r.prompt, undefined)
+})
+
 test('changed decisions pause the loop at the next step', async () => {
   const w = world({ state: { autopilot: true } })
   w.files.set('.factory/todo.md', TODO.replace('server-rendered form', 'modal'))

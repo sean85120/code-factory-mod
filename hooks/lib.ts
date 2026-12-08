@@ -48,7 +48,11 @@ export type Settings = {
   askNextPhase: boolean
   watchIssues: boolean
   buildFromLabels: boolean
+  reviewModel: ReviewModel | null
 }
+
+export const REVIEW_MODELS = ['sonnet', 'opus', 'haiku', 'fable'] as const
+export type ReviewModel = (typeof REVIEW_MODELS)[number]
 
 export type ReviewMark = { sha: string; danger: number; medium: number; security?: number }
 
@@ -110,6 +114,7 @@ export const DEFAULT_SETTINGS: Settings = {
   askNextPhase: true,
   watchIssues: false,
   buildFromLabels: false,
+  reviewModel: null,
 }
 
 export const DEFAULT_STATE: FactoryState = {
@@ -417,6 +422,10 @@ export function parseSettings(text: string | null): { settings: Settings; proble
   if (typeof raw.watchIssues === 'boolean') s.watchIssues = raw.watchIssues
   if (typeof raw.buildFromLabels === 'boolean') s.buildFromLabels = raw.buildFromLabels
   if (s.buildFromLabels && !s.watchIssues) problems.push('settings.json `buildFromLabels` needs `watchIssues` to be true.')
+  if (raw.reviewModel !== undefined && raw.reviewModel !== null) {
+    if ((REVIEW_MODELS as readonly unknown[]).includes(raw.reviewModel)) s.reviewModel = raw.reviewModel as ReviewModel
+    else problems.push(`settings.json \`reviewModel\` must be one of ${REVIEW_MODELS.join(', ')}, or null for the session's model.`)
+  }
   return { settings: s, problems }
 }
 
@@ -436,8 +445,8 @@ export function decisionsHash(settings: Settings, items: Item[]): string {
   const frozen = items
     .filter(i => i.status !== 'proposed')
     .map(i => [i.id, i.type, i.title, i.how, i.accept, i.tests, i.depends.join(','), i.version, ...(i.issue ? [`issue=${i.issue}`] : [])].join('|'))
-  const { reviewTimeoutMs: _timeout, budgetUsd, askNextPhase, watchIssues, buildFromLabels, ...hashed } = settings
-  const added = { ...(budgetUsd !== DEFAULT_SETTINGS.budgetUsd ? { budgetUsd } : {}), ...(askNextPhase !== DEFAULT_SETTINGS.askNextPhase ? { askNextPhase } : {}), ...(watchIssues !== DEFAULT_SETTINGS.watchIssues ? { watchIssues } : {}), ...(buildFromLabels !== DEFAULT_SETTINGS.buildFromLabels ? { buildFromLabels } : {}) }
+  const { reviewTimeoutMs: _timeout, budgetUsd, askNextPhase, watchIssues, buildFromLabels, reviewModel, ...hashed } = settings
+  const added = { ...(budgetUsd !== DEFAULT_SETTINGS.budgetUsd ? { budgetUsd } : {}), ...(askNextPhase !== DEFAULT_SETTINGS.askNextPhase ? { askNextPhase } : {}), ...(watchIssues !== DEFAULT_SETTINGS.watchIssues ? { watchIssues } : {}), ...(buildFromLabels !== DEFAULT_SETTINGS.buildFromLabels ? { buildFromLabels } : {}), ...(reviewModel !== DEFAULT_SETTINGS.reviewModel ? { reviewModel } : {}) }
   return fnv1a(JSON.stringify(Object.keys(added).length > 0 ? [hashed, frozen, added] : [hashed, frozen]))
 }
 
@@ -1229,16 +1238,41 @@ export function decideReviewAnswer(
   return final ? { action: 'clear' } : { action: 'ignore' }
 }
 
+export const START_SKILL = 'code-factory:start'
+
+export function isStartSkillPrompt(text: string): boolean {
+  return new RegExp(`^/${START_SKILL}(\\s|$)`).test(text.trimStart())
+}
+
 export const SECURITY_PATHS = 'auth, privacy, deletion, payment, CI workflows or installers'
+
+export type ReviewSpawnFields = {
+  subagent_type?: string
+  model?: string
+  effort?: string
+  name?: string
+  isolation?: string
+  mode?: string
+  team_name?: string
+}
+
+export function reviewSpawnProblem(e: ReviewSpawnFields, s: Pick<Settings, 'reviewModel'>): string | null {
+  const plain = (e.subagent_type === undefined || e.subagent_type === 'general-purpose') && e.effort === undefined && e.name === undefined && e.isolation === undefined && e.mode === undefined && e.team_name === undefined
+  const model = e.model === (s.reviewModel ?? undefined)
+  if (plain && model) return null
+  return s.reviewModel
+    ? `code-factory: start the review agent as a plain general-purpose agent with model "${s.reviewModel}" (settings.json reviewModel), without a custom type, effort, name, mode, team or isolation.`
+    : 'code-factory: start the review agent as a plain general-purpose agent, without a custom type, model, effort, name, mode, team or isolation.'
+}
 
 export function reviewAgentPrompt(s: Settings, branch: string): string {
   return `${REVIEW_TAG} You are an independent code reviewer with a fresh context. You have not seen how this code was written.
 Repository branch: ${branch}, to be merged into ${s.baseBranch}. Read .factory/design.md and the item's acceptance criteria in .factory/todo.md for intent. Read CLAUDE.md and REVIEW.md (repo root, and next to the files the diff touches) when they exist and apply REVIEW.md: what failure means here, paths to skip, a cap on nits. Every finding cites file:line as evidence.
 
 Loop until clean:
-1. Review the changes of this branch against origin/${s.baseBranch} by the rules below, which apply whether or not ${s.reviewCommand} exists. Run the slash command ${s.reviewCommand} on them if it is available (use the Skill tool if it is not directly runnable) and hold its findings to these rules; if it is missing or cannot run, do the review and the fixes yourself with fresh verifier agents instead. A finding counts only after a separate verifier (a fresh agent that sees just the finding and the code) failed to refute it by running or tracing it; drop what the verifier refutes. Tag each surviving finding Important (a real defect this change introduces or exposes), Nit (style or preference, at most 3 in total), or Pre-existing (code the diff does not touch and does not make reachable). Only Important findings count; Nit and Pre-existing are listed once and never chased.
+1. Review the changes of this branch against origin/${s.baseBranch} by the rules below, which apply whether or not ${s.reviewCommand} exists. Run the slash command ${s.reviewCommand} on them if it is available (use the Skill tool if it is not directly runnable) and hold its findings to these rules; if it is missing or cannot run, do the review and the fixes yourself with fresh verifier agents instead. Prove it or drop it: a finding counts only when a run against the real code shows it, as a failing test or a repro command, written down with the exact command, the output it printed and the output the intent requires. A separate verifier (a fresh agent that sees just the finding, its command and the code) re-runs that command; drop what does not reproduce, and merge findings that share a root cause. A finding you could not prove by a run is listed once as unproven and never counted. Keep repro scripts outside the repository or under .factory/evidence/ (never committed) unless one becomes the regression test you commit with its fix, so HEAD stays the tree you reviewed. Tag each surviving finding Important (a real defect this change introduces or exposes), Nit (style or preference, at most 3 in total), or Pre-existing (code the diff does not touch and does not make reachable). Only Important findings count; Nit and Pre-existing are listed once and never chased.
    Severity, with the concrete failure scenario behind every finding (a finding with no severity or no scenario is Low):
-   - Critical/High, counted as danger: wrong output, crash, security hole, or data loss reachable on real inputs by a normal user or an unprivileged attacker. Cite the code path and a failing test or an exact input trace; a claim you cannot show is "unverified" and counts as Low until one cheap probe confirms it.
+   - Critical/High, counted as danger: wrong output, crash, security hole, or data loss reachable on real inputs by a normal user or an unprivileged attacker. Cite the code path and the failing test or repro command with its output; a claim you have not run is "unverified" and counts as Low until one cheap run confirms it.
    - Medium, counted as medium: a real bug with narrow or latent blast radius, or a missing test on a delete, privacy, security or payment path.
    - Low: everything else, including style, comment accuracy, refactors, architecture opinions, test gaps outside the Medium paths, hardening against operator typos, attacks that need sybil-scale resources, and failures that need two unlikely events to coincide. Low findings are declined by default: note once, never chase.
 2. Run a separate security pass with /security-review on the same changes (or your own focused pass on injection, authz, secrets, unsafe deserialization and path handling if that command is missing) only when the diff touches ${SECURITY_PATHS} or a path REVIEW.md calls sensitive; otherwise skip it and report security=0. Every confirmed Medium or higher finding that is not a false positive counts toward security (Low security hardening is declined like any other Low); fix it or write the false-positive reason in the commit message.
@@ -1266,13 +1300,13 @@ Do this:
    d. Versions: which version milestones exist (for example 0.1 walking skeleton, 0.2 core features, 1.0 launch), what each contains, and WHICH VERSION THE LOOP MUST STOP AFTER. Whether to cut a GitHub release when that version is complete.
    e. Verification: the exact commands that run the whole unit/integration suite, BUILD the app locally, and run the END-TO-END tests (for a web app: the e2e tool such as Playwright and how it starts the app; for an iOS/macOS app: xcodebuild build and test commands, simulator and UI tests). Which item types need e2e. What is not testable.
    f. CI and branch protection: does CI exist, what does it run, must it pass before merge. If it does not exist, add a first todo item to create it. Is branch protection (PRs required, status checks required, no force-push, applies to admins) enabled on the base branch? Offer to set it up with gh as an early todo item; private repos on a free GitHub plan cannot have it.
-   g. Review: the loop reviews each branch with an independent agent running the slash command in settings.reviewCommand (default /review-fix) until no Critical/High or Medium findings remain (Low findings are declined by default and a fix loop stops after three cycles), with a separate security pass when the diff touches auth, privacy, deletion, payment, CI workflows or installers. Confirm the command name and which other paths count as sensitive. Ask what failure means in this repo (for example "double charge", "wrong currency"), which paths the reviewer should skip (generated code, snapshots), the sensitive paths, and how many nits to allow; if the repo has no REVIEW.md, add an early docs todo item to write one from the answers, because reviewers read it.
+   g. Review: the loop reviews each branch with an independent agent running the slash command in settings.reviewCommand (default /review-fix) until no Critical/High or Medium findings remain (Low findings are declined by default and a fix loop stops after three cycles), with a separate security pass when the diff touches auth, privacy, deletion, payment, CI workflows or installers. Confirm the command name, which other paths count as sensitive, and whether the reviewer should run on a specific model (settings.reviewModel: fable, opus, sonnet or haiku; null keeps the session default). Ask what failure means in this repo (for example "double charge", "wrong currency"), which paths the reviewer should skip (generated code, snapshots), the sensitive paths, and how many nits to allow; if the repo has no REVIEW.md, add an early docs todo item to write one from the answers, because reviewers read it.
    h. Git: base branch, merge method (squash/merge/rebase), anything protected. Context handling between items (clear, compact or none; default clear).
    i. When the loop is blocked or a decision turns out infeasible: the default is to mark the item blocked and continue with the next one.
    j. Spend: an optional US-dollar budget per run (settings.budgetUsd, 0 for none; the loop pauses when one run reaches it) and whether the factory should interview them about the next phase once every item is done (settings.askNextPhase, default true).
 3. Record everything as you go, so it survives the session:
    - .factory/design.md: overview, non-goals, architecture, version plan, and a "## Decisions" section (one entry per decision: question, options, choice, why).
-   - .factory/settings.json: {"baseBranch":"main","testCmd":["bash","-lc","<full test command>"],"buildCmd":["bash","-lc","<build command>"],"e2eCmd":["bash","-lc","<e2e command>"],"e2eFor":["feature","bug"],"testTimeoutMs":600000,"mergeMethod":"squash","maxAttempts":4,"maxItemsPerRun":0,"allowNoCI":false,"requireTestChanges":true,"requireReview":true,"reviewCommand":"/review-fix","maxReviewRounds":3,"contextReset":"clear","stopAfterVersion":"<e.g. 0.3.0>","tagRelease":false,"requireBranchProtection":false,"allowTestRemoval":false,"reviewTimeoutMs":1800000,"budgetUsd":0,"askNextPhase":true,"watchIssues":false,"buildFromLabels":false}   (omit buildCmd/e2eCmd only if the person says there is nothing to build or no UI; each command may run at most 10 minutes; budgetUsd pauses the loop once one run has spent that many US dollars, 0 means no budget; askNextPhase makes the factory interview the person about the next phase once every item is done; watchIssues, false unless the person asks, makes the factory look for new GitHub issues by collaborators every ten minutes while the loop is idle and post a design plus questions as an issue comment, never building before a collaborator adds the factory:go label; buildFromLabels, false unless the person asks and only valid with watchIssues, also lets the factory turn an issue into a todo item and build it once someone with write access adds the factory:go label to the posted design)
+   - .factory/settings.json: {"baseBranch":"main","testCmd":["bash","-lc","<full test command>"],"buildCmd":["bash","-lc","<build command>"],"e2eCmd":["bash","-lc","<e2e command>"],"e2eFor":["feature","bug"],"testTimeoutMs":600000,"mergeMethod":"squash","maxAttempts":4,"maxItemsPerRun":0,"allowNoCI":false,"requireTestChanges":true,"requireReview":true,"reviewCommand":"/review-fix","maxReviewRounds":3,"contextReset":"clear","stopAfterVersion":"<e.g. 0.3.0>","tagRelease":false,"requireBranchProtection":false,"allowTestRemoval":false,"reviewTimeoutMs":1800000,"budgetUsd":0,"askNextPhase":true,"watchIssues":false,"buildFromLabels":false,"reviewModel":null}   (omit buildCmd/e2eCmd only if the person says there is nothing to build or no UI; each command may run at most 10 minutes; budgetUsd pauses the loop once one run has spent that many US dollars, 0 means no budget; askNextPhase makes the factory interview the person about the next phase once every item is done; watchIssues, false unless the person asks, makes the factory look for new GitHub issues by collaborators every ten minutes while the loop is idle and post a design plus questions as an issue comment, never building before a collaborator adds the factory:go label; buildFromLabels, false unless the person asks and only valid with watchIssues, also lets the factory turn an issue into a todo item and build it once someone with write access adds the factory:go label to the posted design; reviewModel, null unless the person names one, is the model the independent reviewer runs on: fable, opus, sonnet or haiku)
    - .factory/todo.md in exactly this format, in priority order, one block per item:
        ## T-001 [feature] Short title      (type is feature, bug, chore or docs)
        - status: proposed
@@ -1307,7 +1341,7 @@ Work autonomously with no questions to the person. Follow this loop exactly:
 3. Tests: ${item.type === 'bug' ? 'first write a regression test that fails for the bug, then fix it.' : item.type === 'docs' ? 'no tests required for a docs item.' : item.type === 'chore' ? 'add tests only where the chore changes behavior; otherwise just keep the suite green.' : 'write tests for every new behavior alongside the code, including end-to-end tests for user-facing behavior.'} Run the full suite (${s.testCmd.join(' ')}). All previously passing tests must still pass. Never delete, skip or weaken an existing test to get green.
 4. Prove it works for real, not only in unit tests: ${verify.length > 0 ? verify.join(' and ') + '; then ' : ''}where the item changes something a person can see or use, run the app locally and exercise the acceptance criteria yourself (for a web app drive it with the browser/Playwright; for an iOS app build with xcodebuild and run it in the simulator). Save screenshots or logs under .factory/evidence/${item.id}/. If something fails, fix it and repeat steps 3-4.
 5. In the same branch set "- status: done" for ${item.id} in .factory/todo.md, then commit with a clear message ("${item.id}: ..."). Do not commit after the review in step 6 except through the reviewer.
-6. Independent review: first \`git fetch origin\` and bring the branch up to date with origin/${s.baseBranch} so the reviewer sees the diff that will merge: \`git rebase origin/${s.baseBranch}\` if ${branch} is not on origin yet, \`git merge origin/${s.baseBranch}\` if it is (never rewrite pushed commits); re-run the tests if it moved anything, and skip this when you come back here after a CI fix. Then spawn ONE fresh agent with the Agent tool (subagent_type "general-purpose", no other context) and pass it exactly this prompt:
+6. Independent review: first \`git fetch origin\` and bring the branch up to date with origin/${s.baseBranch} so the reviewer sees the diff that will merge: \`git rebase origin/${s.baseBranch}\` if ${branch} is not on origin yet, \`git merge origin/${s.baseBranch}\` if it is (never rewrite pushed commits); re-run the tests if it moved anything, and skip this when you come back here after a CI fix. Then spawn ONE fresh agent with the Agent tool (subagent_type "general-purpose"${s.reviewModel ? `, model "${s.reviewModel}"` : ''}, no other options or context) and pass it exactly this prompt:
 -----
 ${reviewAgentPrompt(s, branch)}
 -----

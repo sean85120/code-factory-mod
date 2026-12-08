@@ -7,6 +7,26 @@ minor version may change behavior).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
+### Added
+
+- `reviewModel` setting (`fable`, `opus`, `sonnet` or `haiku`, default `null`): the work prompt tells
+  the builder to start the independent reviewer on that model, and the Agent hook refuses a reviewer
+  started on any other model. It joins the approval hash only when set, so existing plans keep their
+  approval. OpenCode and Codex refuse a plan that sets it, as they do a budget.
+- `/code-factory:start`, a plugin skill that starts the loop exactly as `/factory-start` does once its
+  one-line turn ends. Only a prompt the person types arms it; the model calling the skill starts
+  nothing.
+
+### Changed
+
+- The reviewer follows the pstack `/interrogate` rule: a finding counts only when a run proves it
+  (a failing test or a repro command, with the exact command and its output), the verifier re-runs
+  that command, and an unproven finding is listed once and never counted. Repro scripts stay out of
+  the commit unless one becomes the regression test.
+- The reviewer spawn is refused when it carries an `effort`, like a custom type, name or isolation.
+
 ## [0.4.15] - 2026-11-23
 
 ### Fixed
