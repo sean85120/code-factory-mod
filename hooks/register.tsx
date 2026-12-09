@@ -206,9 +206,13 @@ let slashGen = 0
 let startSkillAsked = false
 let startSkillTurnId: string | null = null
 
-function dropStartSkill(): void {
+const START_SKILL_DROPPED_TEXT = 'factory: /code-factory:start was cancelled before it ran; type it again or use /factory-start'
+
+function dropStartSkill($: Dollar): void {
+  const wasAsked = startSkillAsked
   startSkillAsked = false
   startSkillTurnId = null
+  if (wasAsked) toast($, START_SKILL_DROPPED_TEXT, { timeoutMs: 8000 })
 }
 const SLASH_TURN_WAIT_MS = 5000
 let unreadableToasted = false
@@ -645,7 +649,7 @@ async function pause($: Dollar, state: FactoryState, rawReason: string, byPerson
     }
   })
   if (guard && !saved) return false
-  dropStartSkill()
+  dropStartSkill($)
   await settle($, !byPerson && (isFactoryTurn || launchedHere !== null || expectReport))
   await releaseLock($)
   toast($, `factory paused: ${reason}`, { timeoutMs: 8000 })
@@ -1502,6 +1506,7 @@ async function logBashEvent($: Dollar, itemId: string, ev: LoopEvent, command: s
 
 async function pauseCmd($: Dollar): Promise<{ text: string }> {
   dropRoadmap()
+  dropStartSkill($)
   loopEpoch++
   const state = await readState($)
   if (!state.autopilot) return { text: safeLines(`Factory is not running (${state.pausedReason ?? 'stopped'}). /factory-start resumes it.`) }
@@ -1580,7 +1585,7 @@ async function openDashboard($: Dollar): Promise<void> {
 
 async function stopCmd($: Dollar): Promise<{ text: string }> {
   dropRoadmap()
-  dropStartSkill()
+  dropStartSkill($)
   expectReport = false
   loopEpoch++
   await settle($, isFactoryTurn || launchedHere !== null)
@@ -1593,7 +1598,7 @@ async function stopCmd($: Dollar): Promise<{ text: string }> {
 
 async function exitCmd($: Dollar): Promise<{ text: string }> {
   factoryOff = true
-  dropStartSkill()
+  dropStartSkill($)
   const wasRunning = (await readState($)).autopilot || isFactoryTurn || launchedHere !== null
   if (wasRunning) await stopCmd($)
   else loopEpoch++
@@ -2394,7 +2399,7 @@ export const register: Register = (on, _options) => {
     if (byPersonPrompt && isStartSkillPrompt(e.text)) {
       startSkillAsked = true
       startSkillTurnId = null
-    } else if (byPersonPrompt || (startSkillTurnId === null && e.turnId === undefined)) dropStartSkill()
+    } else if (byPersonPrompt || (startSkillTurnId === null && e.turnId === undefined)) dropStartSkill($)
     if (['composer', 'bridge', 'sdk'].includes(e.origin.kind) && e.text.trimStart().startsWith('/') && !/^\/factory(-|\s|$)/.test(e.text.trimStart()) && markOwner !== null) {
       await settle($, true)
       personSlash = true

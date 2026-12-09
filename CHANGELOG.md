@@ -7,6 +7,16 @@ minor version may change behavior).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-09
+
+### Added
+
+- A typed `/code-factory:start` that is cancelled before it runs (by another prompt you type,
+  `/factory-pause`, `/factory-stop`, `/factory-exit` or a pause) now shows one toast with fixed
+  text, `/code-factory:start was cancelled before it ran`, instead of dropping silently. A
+  start that runs shows only its own reply, and a prompt or pause with no pending start shows
+  nothing new.
+
 ## [0.5.1] - 2026-12-09
 
 ### Fixed
