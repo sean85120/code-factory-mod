@@ -3,11 +3,15 @@ import { expect, test } from 'claude-code/testing'
 import {
   agentText,
   classifyBash,
+  decisionsHash,
   DEFAULT_SETTINGS,
   isBillingProblem,
   normalizePath,
+  parseSettings,
   parseTodo,
   promoteProposed,
+  reviewAgentPrompt,
+  reviewSpawnProblem,
   splitCommands,
   testWeakening,
   todoHeadingProblems,
@@ -291,4 +295,43 @@ test('work prompt asks for the Reviewed-clean line at PR creation and after a CI
   const p = workPrompt(it, DEFAULT_SETTINGS, null)
   expect(p).toContain('Reviewed-clean: <output of git rev-parse HEAD>')
   expect(p).toContain('gh pr edit <n> --body')
+})
+
+test('reviewModel is unset by default, takes only an Agent tool model, and joins the approval hash only when set', () => {
+  expect(DEFAULT_SETTINGS.reviewModel).toBeNull()
+  const base = { testCmd: ['t'], baseBranch: 'main' }
+  const items = parseTodo(item('T-001', 'todo'))
+  const plain = parseSettings(JSON.stringify(base))
+  const nulled = parseSettings(JSON.stringify({ ...base, reviewModel: null }))
+  const fable = parseSettings(JSON.stringify({ ...base, reviewModel: 'fable' }))
+  const bad = parseSettings(JSON.stringify({ ...base, reviewModel: 'gpt-5' }))
+  expect(fable.settings.reviewModel).toBe('fable')
+  expect(fable.problems).toEqual([])
+  expect(bad.settings.reviewModel).toBeNull()
+  expect(bad.problems.some(x => x.includes('reviewModel'))).toBe(true)
+  expect(decisionsHash(nulled.settings, items)).toBe(decisionsHash(plain.settings, items))
+  expect(decisionsHash(fable.settings, items)).not.toBe(decisionsHash(plain.settings, items))
+})
+
+test('the reviewer spawn must match reviewModel exactly and carry no other option', () => {
+  const none = { reviewModel: null }
+  const fable = { reviewModel: 'fable' as const }
+  expect(reviewSpawnProblem({}, none)).toBeNull()
+  expect(reviewSpawnProblem({ subagent_type: 'general-purpose' }, none)).toBeNull()
+  expect(reviewSpawnProblem({ model: 'fable' }, none)).toContain('without a custom type, model')
+  expect(reviewSpawnProblem({ effort: 'low' }, none)).toContain('effort')
+  expect(reviewSpawnProblem({ model: 'fable' }, fable)).toBeNull()
+  expect(reviewSpawnProblem({}, fable)).toContain('model "fable"')
+  expect(reviewSpawnProblem({ model: 'opus' }, fable)).toContain('model "fable"')
+  expect(reviewSpawnProblem({ model: 'fable', name: 'r' }, fable)).toContain('model "fable"')
+})
+
+test('the review prompt only counts findings a run proves, and the work prompt names the reviewer model', () => {
+  const it = parseTodo(item('T-001', 'todo'))[0]!
+  const r = reviewAgentPrompt(DEFAULT_SETTINGS, 'factory/t-001-thing')
+  expect(r).toContain('Prove it or drop it')
+  expect(r).toContain('listed once as unproven and never counted')
+  expect(r).toContain('.factory/evidence/')
+  expect(workPrompt(it, DEFAULT_SETTINGS, null)).toContain('subagent_type "general-purpose", no other options')
+  expect(workPrompt(it, { ...DEFAULT_SETTINGS, reviewModel: 'fable' }, null)).toContain('subagent_type "general-purpose", model "fable", no other options')
 })

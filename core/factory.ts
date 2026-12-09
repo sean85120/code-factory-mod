@@ -301,6 +301,7 @@ export function createFactory(host: Host) {
   // Settings this host cannot honour stop the loop instead of being ignored.
   function hostProblem(settings: Settings): string | null {
     if (settings.budgetUsd > 0) return `settings.json budgetUsd is ${settings.budgetUsd}, but ${host.name} gives the factory no dollar figure to enforce it; set it to 0, or run the loop in Claude Code`
+    if (settings.reviewModel !== null) return `settings.json reviewModel is ${settings.reviewModel}, but ${host.name} cannot start the reviewer on a chosen model; set it to null, or run the loop in Claude Code`
     return null
   }
 

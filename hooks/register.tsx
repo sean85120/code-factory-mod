@@ -75,6 +75,8 @@ import {
   roadmapExpired,
   isSafeBranchName,
   isRoadmapDone,
+  isStartSkillPrompt,
+  isStartSkillTurn,
   ISSUE_QUERY,
   MAX_DESIGN_TRIES,
   WATCH_INTERVAL_MS,
@@ -167,6 +169,7 @@ import {
   promoteProposed,
   releasePrompt,
   reviewAgentPrompt,
+  reviewSpawnProblem,
   stageAfter,
   summarize,
   testWeakening,
@@ -200,6 +203,13 @@ let roadmapPending = false
 let personSlash = false
 let slashTurnId: string | null = null
 let slashGen = 0
+let startSkillAsked = false
+let startSkillTurnId: string | null = null
+
+function dropStartSkill(): void {
+  startSkillAsked = false
+  startSkillTurnId = null
+}
 const SLASH_TURN_WAIT_MS = 5000
 let unreadableToasted = false
 
@@ -635,6 +645,7 @@ async function pause($: Dollar, state: FactoryState, rawReason: string, byPerson
     }
   })
   if (guard && !saved) return false
+  dropStartSkill()
   await settle($, !byPerson && (isFactoryTurn || launchedHere !== null || expectReport))
   await releaseLock($)
   toast($, `factory paused: ${reason}`, { timeoutMs: 8000 })
@@ -1569,6 +1580,7 @@ async function openDashboard($: Dollar): Promise<void> {
 
 async function stopCmd($: Dollar): Promise<{ text: string }> {
   dropRoadmap()
+  dropStartSkill()
   expectReport = false
   loopEpoch++
   await settle($, isFactoryTurn || launchedHere !== null)
@@ -1581,6 +1593,7 @@ async function stopCmd($: Dollar): Promise<{ text: string }> {
 
 async function exitCmd($: Dollar): Promise<{ text: string }> {
   factoryOff = true
+  dropStartSkill()
   const wasRunning = (await readState($)).autopilot || isFactoryTurn || launchedHere !== null
   if (wasRunning) await stopCmd($)
   else loopEpoch++
@@ -2297,6 +2310,15 @@ export const register: Register = (on, _options) => {
       slashTurnId = null
       if (isSlashTurn && markOwner !== null) await rebaseOpenMark($)
     }
+    if (!e.agentId && startSkillAsked && startSkillTurnId !== null && e.turnId === startSkillTurnId) {
+      startSkillAsked = false
+      startSkillTurnId = null
+      if (e.reason === 'answer' && !isFactoryTurn) {
+        toast($, (await startCmd($)).text, { timeoutMs: 10000 })
+        return out
+      }
+      toast($, 'factory: /code-factory:start did not finish its turn; nothing started (/factory-start starts the loop)')
+    }
     await refreshView($)
     if (e.agentId) {
       const wasReviewer = (await readState($)).reviewAgentId === e.agentId
@@ -2368,6 +2390,11 @@ export const register: Register = (on, _options) => {
       expectReport = false
       if (issueTurn !== null) issueTurn.voided = true
     }
+    const byPersonPrompt = ['composer', 'bridge', 'sdk'].includes(e.origin.kind)
+    if (byPersonPrompt && isStartSkillPrompt(e.text)) {
+      startSkillAsked = true
+      startSkillTurnId = null
+    } else if (byPersonPrompt || (startSkillTurnId === null && e.turnId === undefined)) dropStartSkill()
     if (['composer', 'bridge', 'sdk'].includes(e.origin.kind) && e.text.trimStart().startsWith('/') && !/^\/factory(-|\s|$)/.test(e.text.trimStart()) && markOwner !== null) {
       await settle($, true)
       personSlash = true
@@ -2386,6 +2413,7 @@ export const register: Register = (on, _options) => {
     lastActivityAt = await stamp($)
     mainTurnOpen = true
     if (personSlash && slashTurnId === null) slashTurnId = e.turnId
+    if (startSkillAsked && startSkillTurnId === null && isStartSkillTurn(e.text)) startSkillTurnId = e.turnId
     if (issueTurn !== null && issueTurn.turnId === null && e.text.startsWith(issueTurn.label)) issueTurn.turnId = e.turnId
     return next(e)
   })
@@ -2430,6 +2458,11 @@ export const register: Register = (on, _options) => {
       const snap = await load($)
       const isLive = snap.state.approved && !(await lockedByOther($)) && (snap.state.autopilot || isArmed)
       if (!isLive) return next(e)
+      const problem = await integrityProblem(snap)
+      if (problem) {
+        await pause($, snap.state, problem)
+        return deny(`code-factory: paused, ${problem}.`)
+      }
       const item = snap.items.find(i => i.id === snap.state.current)
       if (e.agentId !== undefined || !item) {
         return deny('code-factory: the review agent is started once, by the main loop, for the current item.')
@@ -2437,9 +2470,8 @@ export const register: Register = (on, _options) => {
       if (normalizeText(e.prompt) !== normalizeText(reviewAgentPrompt(snap.settings, branchFor(item)))) {
         return deny('code-factory: pass the review prompt from the work item exactly as written, without changes.')
       }
-      if ((e.subagent_type !== undefined && e.subagent_type !== 'general-purpose') || e.model !== undefined || e.name !== undefined || e.isolation !== undefined || e.mode !== undefined || e.team_name !== undefined) {
-        return deny('code-factory: start the review agent as a plain general-purpose agent, without a custom type, model, name, mode, team or isolation.')
-      }
+      const spawnProblem = reviewSpawnProblem(e, snap.settings)
+      if (spawnProblem) return deny(spawnProblem)
       if (snap.state.reviewRounds >= snap.settings.maxReviewRounds) {
         return deny(`code-factory: ${snap.settings.maxReviewRounds} review rounds are used up for ${item.id}; write .factory/blocked/${item.id}.md and stop.`)
       }
