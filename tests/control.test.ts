@@ -3267,3 +3267,116 @@ test('a start skill typed over a running turn survives a notification delivered 
   await mainTurn($, { turnId: 'sk' })
   expect(fx.state().autopilot).toBe(true)
 })
+
+const CANCELLED = '/code-factory:start was cancelled before it ran'
+const collectToasts = (on: any) => {
+  const toasts: string[] = []
+  on('ui.toast', (_: unknown, e: { text: string }) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  return () => toasts.filter(t => t.includes(CANCELLED))
+}
+const armStart = async ($: any, bind = false) => {
+  await $.prompt.submit({ text: '/code-factory:start', origin: { kind: 'composer' } } as never)
+  if (bind) await $.turn.start({ text: '/code-factory:start', turnId: 'sk' } as never)
+}
+const startStaysDropped = async ($: any, fx: any) => {
+  await $.turn.start({ text: '/code-factory:start', turnId: 'sk2' } as never)
+  await mainTurn($, { turnId: 'sk2' })
+  expect(fx.state().autopilot).toBe(false)
+}
+
+test('a typed start cancelled by the person\'s other prompt toasts once with fixed text and starts nothing', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  const cancelled = collectToasts(on)
+  await armStart($)
+  await $.prompt.submit({ text: 'secret-repo-text never mind', origin: { kind: 'composer' } } as never)
+  expect(cancelled()).toEqual(['factory: /code-factory:start was cancelled before it ran; type it again or use /factory-start'])
+  expect(fx.state().autopilot).toBe(false)
+  await $.prompt.submit({ text: 'another one', origin: { kind: 'composer' } } as never)
+  expect(cancelled().length).toBe(1)
+  await startStaysDropped($, fx)
+})
+
+test('a bound start whose turn is already running also toasts when the person sends another prompt', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  const cancelled = collectToasts(on)
+  await armStart($, true)
+  await $.prompt.submit({ text: 'never mind', origin: { kind: 'composer' } } as never)
+  expect(cancelled().length).toBe(1)
+  await mainTurn($, { turnId: 'sk' })
+  expect(fx.state().autopilot).toBe(false)
+  expect(cancelled().length).toBe(1)
+})
+
+test('a typed start cancelled by /factory-pause toasts once', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  const cancelled = collectToasts(on)
+  await armStart($)
+  await $.command.run({ command: 'factory-pause' } as never)
+  expect(cancelled().length).toBe(1)
+  await startStaysDropped($, fx)
+  expect(cancelled().length).toBe(1)
+})
+
+test('a typed start cancelled by /factory-stop toasts once', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  const cancelled = collectToasts(on)
+  await armStart($)
+  await $.command.run({ command: 'factory-stop' } as never)
+  expect(cancelled().length).toBe(1)
+  await startStaysDropped($, fx)
+  expect(cancelled().length).toBe(1)
+})
+
+test('a typed start cancelled by /factory-exit toasts once', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  const cancelled = collectToasts(on)
+  await armStart($)
+  await $.command.run({ command: 'factory-exit' } as never)
+  expect(cancelled().length).toBe(1)
+  await startStaysDropped($, fx)
+  expect(cancelled().length).toBe(1)
+})
+
+test('a typed start that runs shows no cancelled toast', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on)
+  const cancelled = collectToasts(on)
+  await armStart($, true)
+  await mainTurn($, { turnId: 'sk' })
+  expect(fx.state().autopilot).toBe(true)
+  expect(cancelled().length).toBe(0)
+  await $.prompt.submit({ text: 'now a person prompt', origin: { kind: 'composer' } } as never)
+  expect(cancelled().length).toBe(0)
+})
+
+test('a plain prompt, /factory-pause, /factory-stop and /factory-exit with no armed start show no cancelled toast', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  setup($, on)
+  const cancelled = collectToasts(on)
+  await $.prompt.submit({ text: 'just a prompt', origin: { kind: 'composer' } } as never)
+  await $.command.run({ command: 'factory-pause' } as never)
+  await $.command.run({ command: 'factory-stop' } as never)
+  await $.command.run({ command: 'factory-exit' } as never)
+  expect(cancelled().length).toBe(0)
+})
+
+test('a pause of a running loop with no armed start shows no cancelled toast, and one with an armed start shows exactly one', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  setup($, on)
+  const cancelled = collectToasts(on)
+  await $.command.run({ command: 'factory-start' } as never)
+  await $.command.run({ command: 'factory-pause' } as never)
+  expect(cancelled().length).toBe(0)
+  await $.command.run({ command: 'factory-start' } as never)
+  await armStart($)
+  await $.prompt.submit({ text: 'stop it', origin: { kind: 'composer' } } as never)
+  expect(cancelled().length).toBe(1)
+})
