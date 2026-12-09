@@ -1143,6 +1143,11 @@ export function createFactory(host: Host) {
     try {
       const snap = await load()
       if (!(await isLive(snap.state))) return null
+      const problem = await integrityProblem(snap)
+      if (problem) {
+        await pause(snap.state, problem)
+        return { deny: say(`code-factory: paused, ${problem}.`) }
+      }
       const item = snap.items.find(i => i.id === snap.state.current)
       if (actor !== undefined || !item) return { deny: 'code-factory: the review agent is started once, by the main loop, for the current item.' }
       if (normalizeText(prompt) !== normalizeText(reviewAgentPrompt(snap.settings, branchFor(item)))) return { deny: 'code-factory: pass the review prompt from the work item exactly as written, without changes.' }

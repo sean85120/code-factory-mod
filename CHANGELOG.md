@@ -7,6 +7,16 @@ minor version may change behavior).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-09
+
+### Fixed
+
+- OpenCode and Codex: the review spawn now checks the approval first. A builder could change a
+  hashed setting such as `maxReviewRounds` in `.factory/settings.json`, start the reviewer, and
+  restore the file before the PR gate ran. `reviewSpawn` in `core/factory.ts` now runs the same
+  integrity check as the other gates, pauses the loop and denies the spawn, as the Claude plugin
+  has done since 0.5.0.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added
