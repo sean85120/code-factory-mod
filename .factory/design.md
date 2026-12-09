@@ -185,3 +185,37 @@ Version plan: one patch, 0.4.15 (T-016 bug). The loop stops after 0.4.15 (`stopA
 
 #### Phase 6 versions and flow
 - Choice: stopAfterVersion 0.4.15, no release, all other settings unchanged.
+
+## Phase 7: harden the 0.5.0 leftovers
+
+Goal: close the leftovers the 0.5.0 reviews listed: the OpenCode and Codex review spawn does not check the approval (so a builder can change a hashed setting around the spawn), a typed `/code-factory:start` that gets cancelled does so silently although the skill's reply promises a toast, and the skill's unverified live behavior has no checklist entry. No new features beyond the toast, no new settings.
+
+Out of scope for phase 7: new settings and trust-model changes beyond the port approval check, a UI on OpenCode or Codex, changes to the issue watcher or spend ledger, the Raster blit under the gaze overlay (still no mount signal), matching the skill heading only at the start of the turn text (offered and not chosen: the live `turn.start` text is unverified, so a wrong guess would silently break the skill). No open GitHub issues exist (checked with `gh issue list`).
+
+Version plan: 0.5.1 (T-017 bug, port review-spawn approval check), 0.5.2 (T-018 feature, the cancelled-start toast), 0.5.3 (T-019 docs, live-check entry). The loop stops after 0.5.3 (`stopAfterVersion`) and cuts the release (`tagRelease` true), so the factory tags `v0.5.3` and creates the GitHub release through `releasePrompt`.
+
+### Phase 7 decisions
+
+#### Phase 7 scope
+- Question: what the next phase builds.
+- Options: harden the 0.5.0 leftovers, harden plus a stricter skill match, a new product feature, nothing more.
+- Choice: harden the leftovers only.
+- Why: 0.5.0 stopped at the review circuit breaker with these three items declined or pre-existing; the stricter match depends on a live text format nobody has checked.
+- Rejected: stricter `isStartSkillTurn` match (unverified live text), new features.
+
+#### Port approval check
+- Choice: `core/factory.ts` `reviewSpawn` runs `integrityProblem` after `isLive`, then pauses and denies, exactly as `guardShell` does at the PR gate. One shared gate covers OpenCode and Codex.
+- Why: the port loads settings from disk and never compares the decisions hash at the spawn, so the 0.5.0 Claude-plugin fix did not reach it.
+- Rejected: a copy of the check in each adapter (two places to drift), storing the settings hash at launch and comparing at the verdict (bigger than the gap needs).
+
+#### Cancelled-start toast
+- Choice: `dropStartSkill($)` toasts one fixed text only when a request was armed; the successful start path does not call it and never toasts it.
+- Why: the skill's reply already promises a toast; a silent cancel breaks that promise.
+- Rejected: toast on every drop call (pause and every prompt would show it), a timeline event, naming the cancelling prompt (repo and model text must not reach the toast).
+
+#### Live-check entry
+- Choice: add check 5 to `docs/live-checks.md` (typed, typed while busy, cancelled, model-called), docs only.
+- Rejected: an automated check (a test cannot send a real prompt or see the engine's turn text).
+
+#### Phase 7 versions and flow
+- Choice: stopAfterVersion 0.5.3 and tagRelease true; all other settings unchanged. `tagRelease` joins the approval hash, so `/factory-approve` is needed (it is anyway for the new items).
