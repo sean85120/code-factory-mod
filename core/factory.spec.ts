@@ -192,6 +192,22 @@ test('the review agent must get the exact prompt, and its verdict is read from i
   assert.deepEqual(s.reviewDeclined, ['a.ts:1 style'])
 })
 
+test('the review spawn refuses and pauses when settings changed since approval', async () => {
+  const w = world({ state: { autopilot: true, current: 'T-001' } })
+  const f = createFactory(hostFor(w))
+  const flipped = JSON.stringify({ ...JSON.parse(w.files.get('.factory/settings.json')!), maxReviewRounds: 9 })
+  w.files.set('.factory/settings.json', flipped)
+  const exact = reviewAgentPrompt(settingsOf(w), branchFor(item1))
+  const res = await f.reviewSpawn(exact, undefined, true)
+  const deny = res !== null && 'deny' in res ? res.deny : ''
+  assert.match(deny, /paused, settings or decisions changed since approval/)
+  const s = state(w)
+  assert.equal(s.autopilot, false)
+  assert.match(s.pausedReason ?? '', /settings or decisions changed/)
+  assert.equal(s.reviewAgentId, null)
+  assert.ok(!s.events.some(e => e.kind === 'review-launched'))
+})
+
 test('a review that is never clean blocks the item after the last round', async () => {
   const w = world({ settings: { maxReviewRounds: 1 }, state: { autopilot: true, current: 'T-001', reviewAgentId: 'r1', reviewAgentAt: 1_000_000 } })
   const f = createFactory(hostFor(w))

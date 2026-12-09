@@ -162,6 +162,17 @@ test('the review spawn may not fork the author\'s context or pick another agent'
   assert.equal((ok.hookSpecificOutput as { permissionDecision: string }).permissionDecision, 'allow')
 })
 
+test('a review spawn after settings changed since approval is denied and pauses the loop', async () => {
+  const { dir, data } = repo({ autopilot: true, current: 'T-001' })
+  const lib = await import('../hooks/lib.ts')
+  const flipped = JSON.stringify({ ...JSON.parse(SETTINGS), maxReviewRounds: 9 })
+  writeFileSync(join(dir, '.factory/settings.json'), flipped)
+  const exact = lib.reviewAgentPrompt(lib.parseSettings(flipped).settings, lib.branchFor({ id: 'T-001', title: 'Add login' }))
+  const out = await hook({ hook_event_name: 'PreToolUse', cwd: dir, session_id: 's', tool_name: 'spawn_agent', tool_input: { message: exact } }, { PLUGIN_DATA: data })
+  assert.match(JSON.stringify(out), /paused, settings or decisions changed since approval/)
+  assert.equal(stateOf(dir).autopilot, false)
+})
+
 test('a subagent\'s first prompt is not the person\'s: the loop keeps running and the gates stay on', async () => {
   const { dir, data } = repo({ autopilot: false })
   const env = { PLUGIN_DATA: data }

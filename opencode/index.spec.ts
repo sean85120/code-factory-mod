@@ -176,6 +176,17 @@ test('the review spawn takes no extra options, and a running agent is not resume
   p.cleanup()
 })
 
+test('a review spawn after settings changed since approval is rejected and pauses the loop', async () => {
+  const dir = repo({ autopilot: true, current: 'T-001' })
+  const p = await load(dir)
+  const flipped = JSON.stringify({ ...JSON.parse(SETTINGS), maxReviewRounds: 9 })
+  writeFileSync(join(dir, '.factory/settings.json'), flipped)
+  const exact = reviewAgentPrompt(parseSettings(flipped).settings, branchFor({ id: 'T-001', title: 'Add login' }))
+  await assert.rejects(async () => p.hooks.get('tool.execute.before')!({ tool: 'subagent', sessionID: 'ses_main', input: { agent: 'general', prompt: exact } }), /paused, settings or decisions changed since approval/)
+  assert.equal(stateOf(dir).autopilot, false)
+  p.cleanup()
+})
+
 test('the reviewer id comes only from the call\'s own result', () => {
   assert.equal(childSessionId({ output: { sessionID: 'ses_child1' } }, 'ses_main'), 'ses_child1')
   assert.equal(childSessionId({ output: { sessionID: 'ses_main' } }, 'ses_main'), null)
