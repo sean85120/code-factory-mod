@@ -7,6 +7,15 @@ minor version may change behavior).
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-09
+
+### Changed
+
+- `docs/live-checks.md` has a new live check for the `/code-factory:start` skill (typed, typed
+  while another turn runs, cancelled by a plain prompt, and called by the model), and its intro
+  now says to run the checks after a release that touches the dashboard or the start skill. Docs
+  only; no behavior change.
+
 ## [0.5.2] - 2026-12-09
 
 ### Added

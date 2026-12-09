@@ -1,6 +1,6 @@
 # Live checks
 
-The test harness drives the dashboard and Vox through mocked engine calls. It cannot paint a pane, send a real pointer or run a real `/compact`. `CLAUDE.md` and the `CHANGELOG` mark the points below as unverified live. Run them once in a real session after a release that touches the dashboard, and report what differs.
+The test harness drives the dashboard and Vox through mocked engine calls. It cannot paint a pane, send a real pointer or run a real `/compact`. `CLAUDE.md` and the `CHANGELOG` mark the points below as unverified live. Run them once in a real session after a release that touches the dashboard or the start skill, and report what differs.
 
 Before any check: install or load the plugin (`claude --plugin-dir <path>`), approve a plan in a scratch repo that has at least one todo item, and open the pane with `/factory-dashboard`. Close it with its `[close]` button or `/factory-dashboard off`.
 
@@ -63,3 +63,20 @@ Added in 0.4.5. Module `hooks/vox-client.tsx`, key `vox-gaze`.
 - Steps: while the reviewer runs, type `/compact`. Wait for the review to finish. Run `/factory-costs` and `/factory-status`.
 - Expected: the `/compact` turn's own spend is not charged to the item. If `/compact` produces a `turn.complete`, the open mark is rebased and the gap is not charged. If it does not, its spend lands on the open mark at the next settle and shows as a small over-charge, which is the accepted direction for a budget.
 - Report: whether the item's cost jumped by about the size of the `/compact` turn, and the cost before and after.
+
+## 8. Typing `/code-factory:start` starts the loop
+
+Added in 0.5.0, toast in 0.5.2. Skill `skills/start/SKILL.md`, handled in `prompt.submit` and `turn.complete` of `hooks/register.tsx`. This is a separate session check, not a pane check: close the pane first so the band and status line are what you watch.
+
+- Preconditions: the plugin loaded at 0.5.2 or later, an approved plan with at least one `todo` item, the loop idle (`/factory-stop` if it runs).
+- Steps:
+  1. Type `/code-factory:start`.
+  2. Stop the loop, then give the model a long prompt. While that turn is still running, type `/code-factory:start`. It queues behind the running turn.
+  3. Stop the loop. Type `/code-factory:start` and, at once, a plain prompt such as `hello`.
+  4. Stop the loop. Ask the model to run the code-factory start skill (`please run the code-factory start skill`) and let it call the skill itself.
+- Expected:
+  - Step 1: the skill answers one line and calls no tools. When that turn ends the loop starts: the band and the status line show it running, the same as after `/factory-start`, and a toast shows `startCmd`'s reply.
+  - Step 2: the running turn finishes, the queued skill turn runs, and the loop starts after the skill's own turn.
+  - Step 3: the start is cancelled and one toast shows `/code-factory:start was cancelled before it ran`. The loop stays idle.
+  - Step 4: the model's call of the skill starts nothing and shows no toast, because no typed prompt armed the request.
+- Report: the exact text the terminal sent for the typed prompt (or what `turn.start` showed, for example in `/factory-log` or the transcript), whether the skill turn had its own `turn.start` and `turn.complete`, the toast text in steps 1 and 3, and whether step 4 started anything.
