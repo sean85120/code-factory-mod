@@ -3380,3 +3380,32 @@ test('a pause of a running loop with no armed start shows no cancelled toast, an
   await $.prompt.submit({ text: 'stop it', origin: { kind: 'composer' } } as never)
   expect(cancelled().length).toBe(1)
 })
+
+test('a finished design toasts and suggests /factory-approve; an unfinished turn or an approved plan does not', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const toasts: string[] = []
+  const suggested: string[] = []
+  on('ui.toast', (_: unknown, e: { text: string }) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('prompt.suggest', (_: unknown, e: { text: string }) => {
+    suggested.push(e.text)
+    return { isShown: true }
+  })
+  const fx = setup($, on, { state: { approved: false, approvedHash: '' } })
+  await $.command.run({ command: 'factory-design', args: '' } as never)
+  await clock.advance(1000)
+  await mainTurn($, { answer: 'Which test command? DESIGN-DONE comes later.' })
+  await clock.advance(1000)
+  expect(suggested).toEqual([])
+  await mainTurn($, { answer: 'Summary of the design.\nDESIGN-DONE\n' })
+  await clock.advance(1000)
+  expect(suggested).toEqual(['/factory-approve'])
+  expect(toasts.filter(t => t.startsWith('factory: design recorded'))).toHaveLength(1)
+  await $.command.run({ command: 'factory-approve' } as never)
+  await clock.advance(1000)
+  await mainTurn($, { answer: 'Nothing changed.\nDESIGN-DONE' })
+  await clock.advance(1000)
+  expect(suggested).toEqual(['/factory-approve'])
+})

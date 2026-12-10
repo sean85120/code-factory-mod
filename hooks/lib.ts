@@ -1324,7 +1324,7 @@ Do this:
        - issue: #12 (optional: the GitHub issue this item resolves; its PR then closes it)
    - The factory creates .factory/.gitignore itself; do not edit it.
 4. Before you finish, check .factory/settings.json exists and its testCmd is a non-empty argv array (the loop cannot start without it; /factory-approve rejects the design otherwise).
-5. When the person confirms the design is complete, read it back as a short summary, then tell them to run /factory-approve to validate it, publish the design files to the base branch and unlock the build loop, and then /factory-start to run it. Do not run those yourself and do not edit the factory's state files.`
+5. When the person confirms the design is complete, read it back as a short summary, then tell them to run /factory-approve to validate it, publish the design files to the base branch and start the build loop. (/factory-start is only needed later, to resume a stopped loop.) Do not give them git commands, do not run it yourself and do not edit the factory's state files. End that final message, and no earlier one, with a last line containing only DESIGN-DONE.`
 
 export function workPrompt(item: Item, s: Settings, resumeNote: string | null): string {
   const branch = branchFor(item)
@@ -3035,6 +3035,10 @@ export const ROADMAP_DONE = 'ROADMAP-DONE'
 export const roadmapExpired = (startedAt: number, lastAt: number, turns: number, now: number): boolean =>
   now - lastAt >= ROADMAP_IDLE_MS || turns >= ROADMAP_MAX_TURNS || now - startedAt >= ROADMAP_CEILING_MS
 
+export const isDesignDone = (answer: string): boolean => /(?:^|\n)[ \t]*(?:DESIGN|ROADMAP)-DONE[ \t]*$/.test(answer.trimEnd())
+
+export const APPROVE_TOAST = 'factory: design recorded; run /factory-approve to publish it and start the loop'
+
 export const isRoadmapDone = (answer: string): boolean => /(?:^|\n)[ \t]*ROADMAP-DONE[ \t]*$/.test(answer.trimEnd())
 
 export function roadmapPrompt(items: readonly Item[], mergedIds: readonly string[], costSummary: string, s: Settings): string {
@@ -3137,7 +3141,7 @@ export function journey(v: FactoryView | null): Step[] {
 export function nextHint(v: FactoryView | null): string {
   const phase = guidePhase(v)
   if (phase === 'design' || !v) return 'Run /factory-design: a short interview that writes down what to build, how, and how it is tested.'
-  if (phase === 'approve') return 'Push the design files to the base branch, then run /factory-approve; it checks the plan and starts the loop.'
+  if (phase === 'approve') return 'Run /factory-approve; it checks the plan, publishes the design files and starts the loop.'
   const proposed = countMarks(v, 'proposed')
   const blocked = v.blockedCount ?? 0
   const pending = proposed > 0 ? ` ${proposed} proposed item${proposed === 1 ? '' : 's'} wait for /factory-approve.` : ''
