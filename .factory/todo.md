@@ -172,3 +172,27 @@
 - accept: Two factory prompts submitted in one session without a /clear each put their own full instructions in the submitted message, headline first; no `code-factory:instructions` system prompt section is added; a typed prompt still pauses the loop and the guards behave as before; docs/live-checks.md has a ninth check (release turn followed by the next-phase interview in a real session: the interview follows the interview text) with the same four labelled parts and a Results row marked not run; CLAUDE.md matches; plugin suite, port specs, type check and `scripts/check-version.sh` pass at 0.5.7.
 - tests: A regression test in tests/ that submits two different factory prompts in one session and asserts each submitted message carries its own instructions and starts with its headline; it fails before the fix. Rewrite the existing tests that read the instructions through `prompt.compose` (tests/control.test.ts, tests/handback.test.ts, tests/dashboard.test.ts) to read the submitted message, without dropping assertions.
 - depends: none
+
+## T-023 [bug] The issue design turn binds despite the plugin message frame
+- status: proposed
+- version: 0.5.8
+- how: The T-022 reviewer saw in a headless run that `turn.start` text starts with "The code-factory plugin sent a message:", so the design turn in hooks/register.tsx never binds (it expects the headline first), no design comment is posted and tools stay restricted for up to 30 minutes. First confirm the text in a real session, then match the headline after that frame line, in one lib.ts helper that every `turn.start` text match uses.
+- accept: A design turn whose `turn.start` text carries the frame binds and posts its comment; a person's turn that only quotes the headline does not bind.
+- tests: a regression test with framed `turn.start` text that fails before the fix; existing unframed cases still pass.
+- depends: T-022
+
+## T-024 [bug] The instructions record is released when the loop stops
+- status: proposed
+- version: 0.5.9
+- how: After any work, nudge or release prompt, `instructions` in hooks/register.tsx stays held once the loop stops, so `watchIdle` reports busy and the issue watcher does nothing for the rest of the session. Clear a non-design record when the loop is no longer running; design and interview records keep their current rules.
+- accept: After a work or release turn ends and the loop is off, `/factory-watch now` acts; an interview waiting for the person is still never overwritten.
+- tests: a regression test that fails before the fix, plus one for the waiting interview.
+- depends: T-022
+
+## T-025 [chore] Outsider issue title and body do not stay in context after the design turn
+- status: proposed
+- version: 0.5.10
+- how: Since T-022 the design prompt stays in the conversation. Comments are limited to collaborators, but the title and body of an outsider's issue that a writer labelled `factory:triage` remain readable by later turns that have every tool. Reset context after such a design turn when `contextReset` allows it, otherwise document the limit in the README. Only matters with `watchIssues` on.
+- accept: With `contextReset: clear`, no later factory turn reads an outsider's issue text; with `none`, the README states the limit.
+- tests: a test that a context reset follows the design turn of an outsider's issue and not a collaborator's.
+- depends: T-022
