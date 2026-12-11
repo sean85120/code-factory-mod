@@ -13,7 +13,7 @@
   "reviewCommand": "/review-fix",
   "maxReviewRounds": 3,
   "contextReset": "clear",
-  "stopAfterVersion": "0.5.6",
+  "stopAfterVersion": "0.5.7",
   "tagRelease": true,
   "requireBranchProtection": false,
   "allowTestRemoval": false,

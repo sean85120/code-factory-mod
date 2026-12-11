@@ -219,3 +219,28 @@ Version plan: 0.5.1 (T-017 bug, port review-spawn approval check), 0.5.2 (T-018 
 
 #### Phase 7 versions and flow
 - Choice: stopAfterVersion 0.5.3 and tagRelease true; all other settings unchanged. `tagRelease` joins the approval hash, so `/factory-approve` is needed (it is anyway for the new items).
+
+## Phase 8: deliver each factory prompt's instructions
+
+Goal: a factory prompt must reach the model with its own instructions. Seen after the v0.5.6 release: the next-phase interview ran in the same conversation and the model still had the release instructions in the hidden system prompt section.
+
+Out of scope for phase 8: new features and settings, the ports (they already deliver per prompt), running the eight pending live checks, the earlier phases' declined items. No open GitHub issues exist (checked with `gh issue list`).
+
+Version plan: one patch, 0.5.7 (T-022 bug). The loop stops after 0.5.7 and cuts the release (`tagRelease` stays true).
+
+### Phase 8 decisions
+
+#### Delivery of instructions
+- Question: how a factory prompt delivers its instructions.
+- Options: full text in the submitted message, a pointer to a file under .factory/, `/clear` before each prompt.
+- Choice: full text in the submitted message; the system prompt section goes.
+- Why: it does not depend on when the engine renders the system prompt, and it removes code. Trade-off: the transcript shows the long prompt, and the text stays in the conversation after a pause (the guards, not the text, decide what is allowed; the message says a message from the person overrides it).
+- Rejected: a file pointer (a new file to protect from the model, relies on the model reading it), `/clear` before each prompt (nudges and interviews lose context).
+
+#### Proof of the fix
+- Choice: a regression test over two prompts in one session, plus a ninth live check in docs/live-checks.md.
+- Why: the stale render happens in the engine, which the test harness does not reproduce.
+- Rejected: tests only.
+
+#### Phase 8 versions and flow
+- Choice: stopAfterVersion 0.5.7, tagRelease true, all other settings unchanged.
