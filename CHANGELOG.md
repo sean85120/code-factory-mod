@@ -7,6 +7,19 @@ minor version may change behavior).
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-11
+
+### Added
+
+- When the design interview, next-phase interview or issue triage ends with something to
+  approve, a toast says to run `/factory-approve` and the prompt box offers it as the dim
+  suggestion (Tab to take).
+
+### Fixed
+
+- The design interview and the guide no longer tell you to push the design files yourself or
+  to run `/factory-start` afterwards; `/factory-approve` does both.
+
 ## [0.5.3] - 2026-12-09
 
 ### Changed

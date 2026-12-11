@@ -75,6 +75,8 @@ import {
   roadmapExpired,
   isSafeBranchName,
   isRoadmapDone,
+  isDesignDone,
+  APPROVE_TOAST,
   isStartSkillPrompt,
   isStartSkillTurn,
   ISSUE_QUERY,
@@ -698,6 +700,16 @@ async function integrityProblem(snap: Snapshot): Promise<string | null> {
     return 'settings or decisions changed since approval; review them and run /factory-approve'
   }
   return null
+}
+
+async function promptApprove($: Dollar): Promise<void> {
+  const snap = await load($)
+  if (snap.items.length === 0) return
+  if (!snap.items.some(i => i.status === 'proposed') && (await integrityProblem(snap)) === null) return
+  toast($, APPROVE_TOAST, { timeoutMs: 30000 })
+  $.clock.after(800, () => {
+    void $.prompt.suggest({ text: '/factory-approve' }).catch(() => {})
+  })
 }
 
 // Looks through the failed check runs of HEAD's commit for GitHub's billing
@@ -2301,6 +2313,7 @@ export const register: Register = (on, _options) => {
       if (e.reason === 'answer') await postDesign($, turn.number, e.answer)
       else toast($, `factory: the design turn for issue #${turn.number} ended without an answer (${e.reason}); nothing was posted`)
     }
+    if (!e.agentId && instructions?.isDesign && e.reason === 'answer' && isDesignDone(e.answer)) await promptApprove($)
     if (!e.agentId && instructions && instructions.roadmapAt !== null) {
       if (e.reason === 'answer' && isRoadmapDone(e.answer)) instructions = null
       else {
