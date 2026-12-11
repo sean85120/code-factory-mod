@@ -1097,6 +1097,13 @@ export const cleanText = (t: string): string => normalizeText(stripControls(t))
 
 export const safeLines = (t: string): string => t.split('\n').map(stripControls).join('\n')
 
+export const TURN_ONLY_NOTE = 'These instructions are for this factory turn only; a message from the person overrides them.'
+
+export function factoryMessage(full: string, label: string | undefined, isDesign: boolean): string {
+  const body = safeLines(label === undefined ? full : `${label}\n\n${full}`)
+  return isDesign ? body : `${body}\n\n${TURN_ONLY_NOTE}`
+}
+
 export const deny = (t: string): { deny: string } => ({ deny: safeLines(t) })
 
 export const REVIEW_TAG = '[FACTORY-REVIEW-AGENT]'
@@ -1247,7 +1254,7 @@ export function isStartSkillPrompt(text: string): boolean {
 export const START_SKILL_HEADING = '# Start the code factory'
 
 export function isStartSkillTurn(text: string): boolean {
-  return isStartSkillPrompt(text) || text.includes(START_SKILL_HEADING)
+  return isStartSkillPrompt(text) || (!/^code factory\b/i.test(text) && text.includes(START_SKILL_HEADING))
 }
 
 export const SECURITY_PATHS = 'auth, privacy, deletion, payment, CI workflows or installers'

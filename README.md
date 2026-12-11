@@ -203,8 +203,8 @@ The plan, the approval, the loop and the gates are the same on all three. The
 logic lives once in `hooks/lib.ts`, and each tool gets thin glue around it. What
 differs is how each tool lets a plugin drive a session.
 
-**Claude Code** is the full plugin. The factory's long instructions travel as a
-hidden system-prompt section. Next to the chat it shows the band, the status
+**Claude Code** is the full plugin. The factory's long instructions are sent
+in the prompt message itself, so you can read them in the transcript. Next to the chat it shows the band, the status
 line and the dashboard. It tracks spend per item and enforces `budgetUsd`. When
 the plan is done it can watch and triage GitHub issues and interview you about
 the next phase.

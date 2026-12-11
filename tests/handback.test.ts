@@ -129,7 +129,7 @@ test('an async review launch records the agent id and blocks a second spawn', as
   expect(JSON.stringify(await reviewSpawn($))).toContain('still running')
 })
 
-test('the instruction text goes in a hidden system prompt section, the transcript line stays short', async ($, on) => {
+test('the instruction text goes in the submitted message, with no system prompt section', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   setup($, on, { autopilot: false, current: null })
   on('prompt.compose', () => ({ sections: [{ id: 'base', text: 'base', scope: 'shared' }] }))
@@ -142,11 +142,11 @@ test('the instruction text goes in a hidden system prompt section, the transcrip
   await clock.advance(2000)
   const sent = seen.find(s => s.startsWith('CODE FACTORY: work item T-001'))
   expect(sent).toBeDefined()
-  expect(sent!.includes('Work autonomously')).toBe(false)
+  expect(sent!.includes('Work autonomously')).toBe(true)
   const composed = await $.prompt.compose({ model: 'claude-sonnet-5-5', promptModel: 'claude-sonnet-5-5', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [] })
   const section = composed.sections.find(s => s.id === 'code-factory:instructions')
-  expect(section?.text).toContain('Work autonomously')
-  expect(section?.scope).toBe('session')
+  expect(section).toBeUndefined()
+  expect(composed.sections.map(s => s.id)).toEqual(['base'])
 })
 
 test('a pending id this session did not launch is cleared on start instead of stalling the loop', async ($, on) => {
@@ -158,7 +158,6 @@ test('a pending id this session did not launch is cleared on start instead of st
   expect(JSON.parse(files['state.json']!).reviewAgentId).toBeNull()
 })
 
-const composeInput = { model: 'claude-sonnet-5-5', promptModel: 'claude-sonnet-5-5', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [] } as const
 
 test('the main model cannot message the pending review agent', async ($, on) => {
   mock.clock(on, { now: 1_000_000 })
@@ -224,17 +223,29 @@ test('a reviewer that never reports at the round cap blocks the item', async ($,
 
 test('design instructions attach without an approved plan and survive a failed approve', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
-  setup($, on, { approved: false, autopilot: false, current: null }, '', { '.factory/todo.md': '# Todo\n' })
-  on('prompt.compose', () => ({ sections: [] }))
-  on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
-  const has = async (): Promise<boolean> => (await $.prompt.compose(composeInput as never)).sections.some(s => s.id === 'code-factory:instructions')
-  expect(await has()).toBe(false)
+  const files = setup($, on, { approved: false, autopilot: false, current: null }, '', { '.factory/todo.md': '# Todo\n' })
+  const sent: string[] = []
+  const suggested: string[] = []
+  on('turn.complete', () => ({ text: '' }))
+  on('prompt.suggest', (_: unknown, e: { text: string }) => {
+    suggested.push(e.text)
+    return { isShown: true }
+  })
+  on('prompt.submit', (_: unknown, e: { text: string }) => {
+    sent.push(e.text)
+    return { text: e.text }
+  })
+  const has = (): boolean => sent.some(t => t.includes('You are running the DESIGN PHASE'))
+  expect(has()).toBe(false)
   await $.command.run({ command: 'factory-design', args: '' } as never)
   await clock.advance(1000)
-  expect(await has()).toBe(true)
+  expect(has()).toBe(true)
   const r = await $.command.run({ command: 'factory-approve' } as never)
   expect(r.text).toContain('Not approved')
-  expect(await has()).toBe(true)
+  files['todo.md'] = TODO
+  await $.turn.complete({ answer: 'Summary.\nDESIGN-DONE', durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.advance(1000)
+  expect(suggested).toEqual(['/factory-approve'])
 })
 
 const reviewerTurn = ($: any, over: Record<string, unknown> = {}) =>

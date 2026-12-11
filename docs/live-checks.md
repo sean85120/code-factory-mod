@@ -81,6 +81,15 @@ Added in 0.5.0, toast in 0.5.2. Skill `skills/start/SKILL.md`, handled in `promp
   - Step 4: the model's call of the skill starts nothing and shows no toast, because no typed prompt armed the request.
 - Report: the exact text the terminal sent for the typed prompt (or what `turn.start` showed, for example in `/factory-log` or the transcript), whether the skill turn had its own `turn.start` and `turn.complete`, the toast text in steps 1 and 3, and whether step 4 started anything.
 
+## 9. A second factory prompt in one conversation carries its own instructions
+
+Added in 0.5.7. `submit()` in `hooks/register.tsx` sends the full instructions as the message.
+
+- Preconditions: the plugin loaded at 0.5.7 or later, `tagRelease` and `askNextPhase` true, and a plan with one `todo` item that has a `version` equal to `stopAfterVersion`.
+- Steps: run `/factory-start` and let the item merge, the release turn run and the next-phase interview start, without typing `/clear` yourself.
+- Expected: the release message and the interview message each show their own full text in the transcript, and the model runs the interview (it asks about the next phase); it does not cut the release again.
+- Report: the first lines of both messages and what the model did after the second.
+
 ## Results
 
 Add a row each time a check is run, and open a bug item (`/factory-triage` or a `proposed` todo item) for every `fail`.
@@ -95,3 +104,4 @@ Add a row each time a check is run, and open a bug item (`/factory-triage` or a 
 | 6. The desktop surface | | | not run | |
 | 7. `/compact` during a review wait and the spend mark | | | not run | |
 | 8. Typing `/code-factory:start` starts the loop | | | not run | |
+| 9. A second factory prompt in one conversation carries its own instructions | | | not run | |
