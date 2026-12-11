@@ -150,7 +150,7 @@
 - depends: T-018
 
 ## T-020 [docs] Fix the numbering and pane advice in the start-skill live check
-- status: todo
+- status: done
 - version: 0.5.5
 - how: In docs/live-checks.md, section 8: (1) remove the sentence "This is a separate session check, not a pane check: close the pane first so the band and status line are what you watch." and replace it with "Watch the band and the status line; starting the loop reopens the pane, which is expected." (a typed `/code-factory:start` runs `startCmd`, which opens the dashboard). (2) The T-019 entry and CHANGELOG 0.5.3 call it the fifth check while the file numbers it 8; change the CHANGELOG wording of the 0.5.5 entry only (do not rewrite the released 0.5.3 section) and make sure no other doc says "fifth". Add a 0.5.5 CHANGELOG section (Changed: live-check start-skill entry corrected). Bump to 0.5.5 in .claude-plugin/plugin.json, .codex-plugin/plugin.json, opencode/package.json and the two lines of opencode/package-lock.json (lines 3 and 9, not the json-schema package); on macOS use node or python for the edit, not `sed -i`. Docs only.
 - accept: docs/live-checks.md section 8 no longer tells the person to close the pane first and says the pane reopening is expected; grep finds no "fifth" in docs/ or CLAUDE.md that refers to this check; CHANGELOG has a 0.5.5 section; `scripts/check-version.sh` passes at 0.5.5 and the plugin suite and port specs still pass.

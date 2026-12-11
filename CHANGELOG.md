@@ -7,6 +7,13 @@ minor version may change behavior).
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-11
+
+### Changed
+
+- Live check 8 (typing `/code-factory:start`) no longer asks you to close the dashboard pane
+  first; starting the loop reopens it, which is expected.
+
 ## [0.5.4] - 2026-12-11
 
 ### Added
