@@ -1097,6 +1097,13 @@ export const cleanText = (t: string): string => normalizeText(stripControls(t))
 
 export const safeLines = (t: string): string => t.split('\n').map(stripControls).join('\n')
 
+export const TURN_ONLY_NOTE = 'These instructions are for this factory turn only; a message from the person overrides them.'
+
+export function factoryMessage(full: string, label: string | undefined, isDesign: boolean): string {
+  const body = safeLines(label === undefined ? full : `${label}\n\n${full}`)
+  return isDesign ? body : `${body}\n\n${TURN_ONLY_NOTE}`
+}
+
 export const deny = (t: string): { deny: string } => ({ deny: safeLines(t) })
 
 export const REVIEW_TAG = '[FACTORY-REVIEW-AGENT]'
@@ -1247,7 +1254,7 @@ export function isStartSkillPrompt(text: string): boolean {
 export const START_SKILL_HEADING = '# Start the code factory'
 
 export function isStartSkillTurn(text: string): boolean {
-  return isStartSkillPrompt(text) || text.includes(START_SKILL_HEADING)
+  return isStartSkillPrompt(text) || (!/^code factory\b/i.test(text) && text.includes(START_SKILL_HEADING))
 }
 
 export const SECURITY_PATHS = 'auth, privacy, deletion, payment, CI workflows or installers'
@@ -3219,7 +3226,7 @@ export const LABEL_TRIAGE = 'factory:triage'
 export const DESIGN_MARKER = '<!-- code-factory:design -->'
 
 export type GateIssue = { number: number; title: string; body: string; association: string; labels: readonly string[]; state: string; editedAt: number | null; renamedAt: number | null }
-export type GateComment = { author: string; body: string; at: number; editedAt: number | null; trusted?: boolean }
+export type GateComment = { author: string; body: string; at: number; editedAt: number | null; trusted?: boolean; association?: string }
 export type LabelEvent = { label: string; actor: string; permission: string; at: number }
 export type GoRecord = { issue: number; hash: string }
 
@@ -3340,7 +3347,7 @@ export const WATCH_INTERVAL_MS = 600000
 export const MAX_WATCHED_ISSUES = 30
 export const MAX_DESIGN_TRIES = 2
 
-export const ISSUE_QUERY = `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){issues(states:OPEN,first:${MAX_WATCHED_ISSUES},orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title body state authorAssociation lastEditedAt labels(first:20){nodes{name}} comments(last:50){nodes{author{login} body createdAt lastEditedAt}} timelineItems(itemTypes:[LABELED_EVENT,RENAMED_TITLE_EVENT],last:50){nodes{__typename ... on LabeledEvent{createdAt actor{login} label{name}} ... on RenamedTitleEvent{createdAt}}}}}}}`
+export const ISSUE_QUERY = `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){issues(states:OPEN,first:${MAX_WATCHED_ISSUES},orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title body state authorAssociation lastEditedAt labels(first:20){nodes{name}} comments(last:50){nodes{author{login} authorAssociation body createdAt lastEditedAt}} timelineItems(itemTypes:[LABELED_EVENT,RENAMED_TITLE_EVENT],last:50){nodes{__typename ... on LabeledEvent{createdAt actor{login} label{name}} ... on RenamedTitleEvent{createdAt}}}}}}}`
 
 export type WatchedIssue = { issue: GateIssue; comments: GateComment[]; events: LabelEvent[] }
 export type WatchRow = { number: number; title: string; gate: IssueGate }
@@ -3383,7 +3390,7 @@ export function parseIssueFacts(json: unknown): { me: string; issues: WatchedIss
         editedAt: isoMs(n.lastEditedAt),
         renamedAt,
       },
-      comments: nodes(n.comments).map(c => ({ author: str(rec(c.author).login), body: str(c.body), at: isoMs(c.createdAt) ?? 0, editedAt: isoMs(c.lastEditedAt) })),
+      comments: nodes(n.comments).map(c => ({ author: str(rec(c.author).login), association: str(c.authorAssociation), body: str(c.body), at: isoMs(c.createdAt) ?? 0, editedAt: isoMs(c.lastEditedAt) })),
       events,
     })
   }

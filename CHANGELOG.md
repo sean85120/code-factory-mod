@@ -7,6 +7,13 @@ minor version may change behavior).
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-11
+
+### Fixed
+
+- Each factory prompt now carries its own instructions. They were put in a hidden system prompt section that the engine did not always re-render, so a second factory prompt in one conversation (such as the next-phase interview after a release) could be read with the previous prompt's instructions. The full text is now the submitted message, and it shows in the transcript.
+- The issue design turn now reads only comments by owners, members and collaborators. Because its prompt now stays in the conversation, an outsider's comment would otherwise be read by later turns that have every tool.
+
 ## [0.5.6] - 2026-12-11
 
 ### Added

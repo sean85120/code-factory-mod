@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { DESIGN_MARKER, ROADMAP_CEILING_MS, bodyHash, ROADMAP_DONE, ROADMAP_IDLE_MS, ROADMAP_MAX_TURNS, WATCH_INTERVAL_MS, branchFor, decisionsHash, parseSettings, parseTodo, reviewAgentPrompt } from '../hooks/lib'
+import { DESIGN_MARKER, ROADMAP_CEILING_MS, bodyHash, ROADMAP_DONE, ROADMAP_IDLE_MS, ROADMAP_MAX_TURNS, WATCH_INTERVAL_MS, branchFor, decisionsHash, parseSettings, parseTodo, reviewAgentPrompt, TURN_ONLY_NOTE, START_SKILL_HEADING, isStartSkillTurn, normalizeText } from '../hooks/lib'
 
 const TODO = `## T-001 [chore] First
 - status: todo
@@ -21,6 +21,8 @@ const usage = (model: string, n: number) => ({ input_tokens: n, output_tokens: n
 
 type Opts = { run?: (cmd: string) => string | undefined; state?: Record<string, unknown>; settings?: Record<string, unknown>; todo?: string; merged?: string[]; branch?: string; agentText?: string; lockedBy?: string; noCost?: boolean; storeSetFails?: boolean; hook?: (what: string) => Promise<unknown> | unknown; store?: Record<string, unknown>; read?: (path: string, files: Record<string, string>) => string | undefined; bashText?: string; files?: Record<string, string>; storeRef?: Record<string, unknown> }
 
+let sent: string[] = []
+
 function setup($: any, on: any, o: Opts = {}) {
   const settingsRaw = { testCmd: ['unit'], baseBranch: 'main', requireReview: false, contextReset: 'none', ...o.settings }
   const settingsText = JSON.stringify(settingsRaw)
@@ -34,6 +36,8 @@ function setup($: any, on: any, o: Opts = {}) {
   Object.assign(files, o.files)
   if (o.lockedBy) files['.factory/lock.json'] = JSON.stringify({ owner: o.lockedBy, heartbeat: 1_000_000 })
   const live = { usd: 0, noCost: o.noCost === true, submitted: [] as string[], ran: [] as string[] }
+  sent = live.submitted
+  on('prompt.compose', () => ({ sections: [] }))
   const key = (path: string) => Object.keys(files).find(k => path.endsWith(`/${k}`) || path === k)
   if (o.storeSetFails) {
     const mem: Record<string, unknown> = { ...o.store }
@@ -107,7 +111,6 @@ function setup($: any, on: any, o: Opts = {}) {
     live.submitted.push(e.text)
     return { text: e.text }
   })
-  on('prompt.compose', () => ({ sections: [] }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('tool.call', (_: unknown, e: { tool: string }) =>
@@ -124,9 +127,9 @@ function setup($: any, on: any, o: Opts = {}) {
 const mainTurn = ($: any, over: Record<string, unknown> = {}) =>
   $.turn.complete({ answer: 'done', durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer', ...over })
 
-const composeInput = { model: 'claude-sonnet-5-5', promptModel: 'claude-sonnet-5-5', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [] } as const
-const instructionsOf = async ($: any): Promise<string> =>
-  ((await $.prompt.compose(composeInput as never)).sections.find((s: { id: string }) => s.id === 'code-factory:instructions')?.text as string | undefined) ?? ''
+const instructionsOf = async (_?: unknown): Promise<string> => sent[sent.length - 1] ?? ''
+const heldProbe = () => ({ settings: { watchIssues: true }, run: watchRun([openIssue(5)]), store: { 'issue-claims/acme/widget': { 5: Number.MAX_SAFE_INTEGER } } })
+const held = async ($: any): Promise<boolean> => String((await $.command.run({ command: 'factory-watch', args: 'now' } as never)).text).includes('Not acting now')
 
 test('a factory turn is charged to its item by the session cost counter, with its tokens by model and phase', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -469,7 +472,7 @@ const DONE_TODO = TODO.replace(/status: todo/g, 'status: done')
 
 test('when the plan is fully done the factory asks once for the next phase, as a design-class turn', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
-  const fx = setup($, on, { todo: DONE_TODO, state: { autopilot: true, current: 'T-002', approvedDone: ['T-001'] }, merged: ['T-002'] })
+  const fx = setup($, on, { ...heldProbe(), todo: DONE_TODO, state: { autopilot: true, current: 'T-002', approvedDone: ['T-001'] }, merged: ['T-002'] })
   fx.live.usd = 1
   await $.command.run({ command: 'factory-start' } as never)
   await clock.advance(2000)
@@ -477,7 +480,7 @@ test('when the plan is fully done the factory asks once for the next phase, as a
   expect(s.autopilot).toBe(false)
   expect(s.roadmapAsked).toBe(true)
   expect(s.pausedReason).toBe('nothing left to do')
-  const asked = fx.live.submitted.filter(t => t.includes('next-phase interview'))
+  const asked = heads(fx).filter(t => t.includes('next-phase interview'))
   expect(asked.length).toBe(1)
   const text = await instructionsOf($)
   expect(text).toContain('NEXT-PHASE INTERVIEW')
@@ -486,10 +489,10 @@ test('when the plan is fully done the factory asks once for the next phase, as a
   const commit = await $.tool.call({ tool: 'Bash', command: 'git commit -m "Plan the next phase" -- .factory/todo.md' })
   expect(JSON.stringify(commit)).toContain('do not commit on main')
   await mainTurn($)
-  expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
+  expect(await held($)).toBe(true)
   fx.files['.factory/state.json'] = JSON.stringify({ ...fx.state(), autopilot: true })
   await clock.advance(400_000)
-  expect(fx.live.submitted.filter(t => t.includes('next-phase interview')).length).toBe(1)
+  expect(heads(fx).filter(t => t.includes('next-phase interview')).length).toBe(1)
 })
 
 test('askNextPhase false, an unfinished plan, or an earlier ask means no interview', async ($, on) => {
@@ -498,7 +501,7 @@ test('askNextPhase false, an unfinished plan, or an earlier ask means no intervi
   await $.command.run({ command: 'factory-start' } as never)
   await clock.advance(2000)
   expect(fx.state().pausedReason).toBe('nothing left to do')
-  expect(fx.live.submitted.some(t => t.includes('next-phase interview'))).toBe(false)
+  expect(heads(fx).some(t => t.includes('next-phase interview'))).toBe(false)
   expect(fx.state().roadmapAsked).toBe(false)
 })
 
@@ -509,12 +512,12 @@ test('a blocked item left over means the plan is not done, so no interview', asy
   fx.files['.factory/blocked/T-003.md'] = 'stuck\n'
   await $.command.run({ command: 'factory-start' } as never)
   await clock.advance(2000)
-  expect(fx.live.submitted.some(t => t.includes('next-phase interview'))).toBe(false)
+  expect(heads(fx).some(t => t.includes('next-phase interview'))).toBe(false)
 })
 
 test('/factory-roadmap starts the interview only when nothing is runnable; approve resets the marker', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
-  const busy = setup($, on)
+  const busy = setup($, on, heldProbe())
   expect((await $.command.run({ command: 'factory-roadmap' } as never)).text).toContain('still has runnable work')
   busy.files['.factory/todo.md'] = DONE_TODO
   busy.files['.factory/state.json'] = JSON.stringify({ ...busy.state(), approvedHash: decisionsHash(parseSettings(busy.files['.factory/settings.json']!).settings, parseTodo(DONE_TODO)), approvedDone: ['T-001', 'T-002'] })
@@ -524,10 +527,12 @@ test('/factory-roadmap starts the interview only when nothing is runnable; appro
   expect(busy.state().roadmapAsked).toBe(true)
   expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
   busy.files['.factory/design.md'] = '# Design\n\n## Decisions\n- x\n'
+  await mainTurn($)
+  expect(await held($)).toBe(true)
   const approved = await $.command.run({ command: 'factory-approve' } as never)
   expect(approved.text).toContain('Approved')
   expect(busy.state().roadmapAsked).toBe(false)
-  expect(await instructionsOf($)).toBe('')
+  expect(await held($)).toBe(false)
 })
 
 test('/factory-roadmap refuses an unapproved plan', async ($, on) => {
@@ -555,7 +560,7 @@ async function autoRoadmap($: any, on: any, o: Opts = {}) {
   const fx = setup($, on, { todo: DONE_TODO, state: { autopilot: true, current: 'T-002', approvedDone: ['T-001'] }, merged: ['T-002'], ...o })
   await $.command.run({ command: 'factory-start' } as never)
   await clock.advance(2000)
-  expect(fx.live.submitted.filter(t => t.includes('next-phase interview')).length).toBe(1)
+  expect(heads(fx).filter(t => t.includes('next-phase interview')).length).toBe(1)
   return { fx, clock }
 }
 const bash = async ($: any, command: string) => JSON.stringify(await $.tool.call({ tool: 'Bash', command }))
@@ -962,7 +967,8 @@ test('a state.json that stays unreadable keeps the guards denying and is never o
 })
 
 const lockOwner = (fx: { files: Record<string, string> }) => JSON.parse(fx.files['.factory/lock.json'] ?? '{"owner":null}').owner as string | null
-const prompts = (fx: { live: { submitted: string[] } }) => fx.live.submitted.filter(t => t.startsWith('CODE FACTORY') || t.startsWith('Code factory'))
+const heads = (fx: { live: { submitted: string[] } }) => fx.live.submitted.map(t => t.split('\n', 1)[0]!)
+const prompts = (fx: { live: { submitted: string[] } }) => heads(fx).filter(t => t.startsWith('CODE FACTORY') || t.startsWith('Code factory'))
 
 async function blockedAdvance($: any, on: any, during: (clock: any, fx: any) => Promise<unknown>, o: Opts = {}) {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -1167,7 +1173,7 @@ test('/factory-start with every item done and the release cut asks for the next 
   const reply = (await $.command.run({ command: 'factory-start' } as never)).text
   await clock.advance(2000)
   expect(reply).not.toContain('Nothing to do')
-  expect(fx.live.submitted.some(x => x.includes('next-phase interview'))).toBe(true)
+  expect(heads(fx).some(x => x.includes('next-phase interview'))).toBe(true)
   const again = (await $.command.run({ command: 'factory-start' } as never)).text
   expect(again).toContain('Nothing to do')
 })
@@ -1402,7 +1408,7 @@ test('/factory-stop between the finished write and the next-phase launch stops t
   await clock.advance(2000)
   expect(t.fired).toBe(1)
   expect(fx.state().pausedReason).toBe('stopped by you')
-  expect(fx.live.submitted.some(x => x.includes('next-phase interview'))).toBe(false)
+  expect(heads(fx).some(x => x.includes('next-phase interview'))).toBe(false)
 })
 
 test('/factory-stop during the /clear before the next-phase interview stops the interview from starting', async ($, on) => {
@@ -1415,7 +1421,7 @@ test('/factory-stop during the /clear before the next-phase interview stops the 
   await $.command.run({ command: 'factory-start' } as never)
   await clock.advance(2000)
   expect(fx.state().pausedReason).toBe('stopped by you')
-  expect(fx.live.submitted.some(x => x.includes('next-phase interview'))).toBe(false)
+  expect(heads(fx).some(x => x.includes('next-phase interview'))).toBe(false)
 })
 
 for (const [content, label] of [['[]', 'an array'], ['null', 'null'], ['0', 'a number'], ['"x"', 'a string']] as const) {
@@ -1459,7 +1465,7 @@ test('/factory-roadmap is refused while a factory turn (for example a release) i
   const r = (await $.command.run({ command: 'factory-roadmap' } as never)).text
   expect(r).toContain('Cannot plan the next phase now')
   await clock.advance(1000)
-  expect(fx.live.submitted.filter(t => t.includes('next-phase interview')).length).toBe(1)
+  expect(heads(fx).filter(t => t.includes('next-phase interview')).length).toBe(1)
 })
 
 test('two /factory-roadmap within the launch delay start one interview', async ($, on) => {
@@ -1468,7 +1474,7 @@ test('two /factory-roadmap within the launch delay start one interview', async (
   expect((await $.command.run({ command: 'factory-roadmap' } as never)).text).toContain('next-phase interview starting')
   expect((await $.command.run({ command: 'factory-roadmap' } as never)).text).toContain('already starting')
   await clock.advance(1000)
-  expect(fx.live.submitted.filter(t => t.includes('next-phase interview')).length).toBe(1)
+  expect(heads(fx).filter(t => t.includes('next-phase interview')).length).toBe(1)
   await mainTurn($)
   expect((await $.command.run({ command: 'factory-roadmap' } as never)).text).toContain('next-phase interview starting')
 })
@@ -1830,7 +1836,7 @@ test('another session taking the lock after the finishing write keeps the next-p
   await clock.advance(2000)
   expect(t.fired).toBe(1)
   expect(fx.state().roadmapAsked).toBe(true)
-  expect(fx.live.submitted.some(x => x.includes('next-phase interview'))).toBe(false)
+  expect(heads(fx).some(x => x.includes('next-phase interview'))).toBe(false)
 })
 
 const SEEDED = { 'costs/acme/widget': { repo: 'acme/widget', usd: 1, items: {}, runs: [{ startedAt: 0, lastAt: 0, usd: 1, items: 0 }], marks: {} } }
@@ -2125,7 +2131,7 @@ test("the person's slash flag clears after its turn, so a later model-originated
 
 async function roadmapRunning($: any, on: any) {
   const clock = mock.clock(on, { now: 1_000_000 })
-  const fx = setup($, on, { todo: DONE_TODO, state: { approvedDone: ['T-001', 'T-002'] } })
+  const fx = setup($, on, { ...heldProbe(), todo: DONE_TODO, state: { approvedDone: ['T-001', 'T-002'] } })
   expect((await $.command.run({ command: 'factory-roadmap' } as never)).text).toContain('next-phase interview starting')
   await clock.advance(1000)
   expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
@@ -2134,10 +2140,12 @@ async function roadmapRunning($: any, on: any) {
 
 for (const command of ['factory-start', 'factory-stop', 'factory-pause']) {
   test(`/${command} ends the next-phase interview instructions`, async ($, on) => {
-    await roadmapRunning($, on)
+    const { clock } = await roadmapRunning($, on)
     await mainTurn($)
+    expect(await held($)).toBe(true)
     await $.command.run({ command } as never)
-    expect(await instructionsOf($)).toBe('')
+    await clock.advance(1000)
+    expect(await held($)).toBe(false)
   })
 }
 
@@ -2147,19 +2155,22 @@ test('a slow interview stays alive past an hour in total while turns keep coming
     await clock.advance(ROADMAP_IDLE_MS - 60000)
     await mainTurn($)
   }
-  expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
+  expect(await held($)).toBe(true)
   await clock.advance(ROADMAP_IDLE_MS - 60000)
-  expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
+  expect(await held($)).toBe(true)
   await clock.advance(60000)
-  expect(await instructionsOf($)).toBe('')
+  expect(await held($)).toBe(false)
 })
 
 test('an answered AskUserQuestion counts as interview activity for the idle deadline', async ($, on) => {
   const { clock } = await roadmapRunning($, on)
+  await mainTurn($)
   await clock.advance(ROADMAP_IDLE_MS - 60000)
   await $.tool.call({ tool: 'AskUserQuestion', questions: [] } as never)
   await clock.advance(ROADMAP_IDLE_MS - 60000)
-  expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
+  expect(await held($)).toBe(true)
+  await clock.advance(60000)
+  expect(await held($)).toBe(false)
 })
 
 test('the next-phase interview instructions end at the turn cap, and survive a long interview within it', async ($, on) => {
@@ -2169,9 +2180,9 @@ test('the next-phase interview instructions end at the turn cap, and survive a l
     await $.prompt.submit({ text: `answer ${i}`, origin: { kind: 'composer' } } as never)
     await clock.advance(1000)
   }
-  expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
+  expect(await held($)).toBe(true)
   await mainTurn($)
-  expect(await instructionsOf($)).toBe('')
+  expect(await held($)).toBe(false)
 })
 
 test('the next-phase interview instructions end at the absolute ceiling even while turns keep coming', async ($, on) => {
@@ -2183,32 +2194,39 @@ test('the next-phase interview instructions end at the absolute ceiling even whi
     elapsed += step
     await mainTurn($)
   }
-  expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
+  expect(await held($)).toBe(true)
   await clock.advance(ROADMAP_CEILING_MS - elapsed + 1000)
   await mainTurn($)
-  expect(await instructionsOf($)).toBe('')
+  expect(await held($)).toBe(false)
 })
 
 test('the ROADMAP-DONE line ends the interview instructions at once; a later unrelated prompt no longer carries them', async ($, on) => {
   await roadmapRunning($, on)
   await mainTurn($, { answer: 'Which version should the loop stop after? ROADMAP-DONE comes later.' })
-  expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
+  expect(await held($)).toBe(true)
   await $.prompt.submit({ text: 'nothing more, stop here', origin: { kind: 'composer' } } as never)
   await mainTurn($, { answer: `Understood, nothing more for now. The work is complete.\n${ROADMAP_DONE}\n` })
-  expect(await instructionsOf($)).toBe('')
+  expect(await held($)).toBe(false)
   await $.prompt.submit({ text: 'nothing more, thanks. now commit my fix', origin: { kind: 'composer' } } as never)
-  expect(await instructionsOf($)).not.toContain('Do not commit, push, stage')
+  expect(await held($)).toBe(false)
 })
 
 test('/clear ends the next-phase interview instructions', async ($, on) => {
   on('session.end', () => ({ sessionId: 'sess-1' }) as never)
   await roadmapRunning($, on)
+  await mainTurn($)
+  expect(await held($)).toBe(true)
   await $.session.end({ reason: 'clear' } as never)
-  expect(await instructionsOf($)).toBe('')
+  expect(await held($)).toBe(false)
 })
 
 test('the design interview instructions keep their lifecycle: no turn or time limit, and /factory-stop does not end them', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
+  const suggested: string[] = []
+  on('prompt.suggest', (_: unknown, e: { text: string }) => {
+    suggested.push(e.text)
+    return { isShown: true }
+  })
   setup($, on, { state: { approved: false, approvedHash: '' } })
   await $.command.run({ command: 'factory-design', args: '' } as never)
   await clock.advance(1000)
@@ -2218,7 +2236,11 @@ test('the design interview instructions keep their lifecycle: no turn or time li
   await clock.advance(ROADMAP_CEILING_MS + ROADMAP_IDLE_MS)
   await $.command.run({ command: 'factory-stop' } as never)
   await $.command.run({ command: 'factory-pause' } as never)
-  expect(await instructionsOf($)).toContain('DESIGN')
+  await clock.advance(1000)
+  const before = suggested.length
+  await mainTurn($, { answer: 'Summary.\nDESIGN-DONE' })
+  await clock.advance(1000)
+  expect(suggested.length).toBe(before + 1)
 })
 
 test('hostile gh api stderr in the branch protection error reaches the approve reply clean', async ($, on) => {
@@ -2308,7 +2330,7 @@ test("a person's plain-text reply after more than the idle time keeps the interv
   await mainTurn($)
   await clock.advance(ROADMAP_IDLE_MS + 60000)
   await $.prompt.submit({ text: 'option two, and stop after 0.3', origin: { kind: 'composer' } } as never)
-  expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
+  expect(await held($)).toBe(true)
 })
 
 test('an interview nobody comes back to still expires on a later non-person compose', async ($, on) => {
@@ -2316,7 +2338,7 @@ test('an interview nobody comes back to still expires on a later non-person comp
   await mainTurn($)
   await clock.advance(ROADMAP_IDLE_MS + 60000)
   await $.prompt.submit({ text: 'background job finished', origin: { kind: 'task-notification' } } as never)
-  expect(await instructionsOf($)).toBe('')
+  expect(await held($)).toBe(false)
 })
 
 test('person replies refresh the idle clock but never the absolute ceiling', async ($, on) => {
@@ -2328,10 +2350,10 @@ test('person replies refresh the idle clock but never the absolute ceiling', asy
     elapsed += step
     await $.prompt.submit({ text: 'still thinking', origin: { kind: 'composer' } } as never)
   }
-  expect(await instructionsOf($)).toContain('NEXT-PHASE INTERVIEW')
+  expect(await held($)).toBe(true)
   await clock.advance(ROADMAP_CEILING_MS - elapsed + 1000)
   await $.prompt.submit({ text: 'here is my answer', origin: { kind: 'composer' } } as never)
-  expect(await instructionsOf($)).toBe('')
+  expect(await held($)).toBe(false)
 })
 
 test('a slash command that runs no model turn, followed by a background notification turn, leaves that turn fully charged', async ($, on) => {
@@ -2568,7 +2590,7 @@ test('/factory-triage starts an armed issue triage even with work queued, and do
   expect(text).toContain('ISSUE TRIAGE')
   expect(text).toContain("--search 'label:bug x (reboot)'")
   expect(fx.state().roadmapAsked).not.toBe(true)
-  expect(fx.live.submitted.some(t => t.includes('issue triage'))).toBe(true)
+  expect(heads(fx).some(t => t.includes('issue triage'))).toBe(true)
   expect(fx.state().events.some((e: { kind: string; detail: string }) => e.kind === 'roadmap' && e.detail === 'issue triage')).toBe(true)
 })
 
@@ -2598,6 +2620,17 @@ const ghIssues = (nodes: unknown[]) =>
 const openIssue = (n: number, o: Record<string, unknown> = {}) => ({ number: n, title: `Issue ${n}`, body: 'text', state: 'OPEN', authorAssociation: 'COLLABORATOR', lastEditedAt: null, labels: { nodes: [] }, comments: { nodes: [] }, timelineItems: { nodes: [] }, ...o })
 const LS_FILES = ['src/a.ts', 'README.md', 'secrets/.env.local'].map(f => `100644 ${'a'.repeat(40)} 0\t${f}`).join('\0')
 const watchRun = (nodes: unknown[]) => (cmd: string) => (cmd.startsWith('gh api graphql') ? ghIssues(nodes) : cmd.startsWith('git ls-files') ? LS_FILES : undefined)
+
+test('the design turn reads only collaborator comments, because its message stays in the conversation after the restriction lifts', async ($, on) => {
+  const comment = (login: string, body: string, authorAssociation?: string) => ({ author: { login }, body, createdAt: '2026-11-16T09:00:00Z', lastEditedAt: null, ...(authorAssociation === undefined ? {} : { authorAssociation }) })
+  const nodes = [openIssue(5, { comments: { nodes: [comment('maria', 'MEMBER-WORDS', 'MEMBER'), comment('stranger', 'OUTSIDER-WORDS', 'NONE'), comment('drive-by', 'CONTRIBUTOR-WORDS', 'CONTRIBUTOR'), comment('ghost', 'UNKNOWN-WORDS')] } })]
+  const { fx } = await startDesign($, on, {}, nodes)
+  const message = fx.live.submitted.at(-1)!
+  expect(message).toContain('MEMBER-WORDS')
+  expect(message).not.toContain('OUTSIDER-WORDS')
+  expect(message).not.toContain('CONTRIBUTOR-WORDS')
+  expect(message).not.toContain('UNKNOWN-WORDS')
+})
 
 test('/factory-watch lists what the factory would do and submits nothing, even with watchIssues on', async ($, on) => {
   const fx = setup($, on, { settings: { watchIssues: true }, run: watchRun([openIssue(5), openIssue(6, { authorAssociation: 'NONE' })]) })
@@ -2631,8 +2664,8 @@ const posted = (fx: { live: { ran: string[] } }) => fx.live.ran.filter(c => c.st
 test('with watchIssues on, now submits one design turn for the first issue that needs one, with the issue and the file list in the prompt', async ($, on) => {
   const { fx, text } = await startDesign($, on)
   expect(text).toContain('Designing #5 now.')
-  expect(fx.live.submitted.filter(s => s.includes('design for issue #5'))).toHaveLength(1)
-  expect(fx.live.submitted.some(s => s.includes('issue #7'))).toBe(false)
+  expect(heads(fx).filter(s => s.includes('design for issue #5'))).toHaveLength(1)
+  expect(heads(fx).some(s => s.includes('issue #7'))).toBe(false)
   const p = await instructionsOf($)
   expect(p).toContain('Issue #5: Issue 5')
   expect(p).toContain('src/a.ts')
@@ -2680,10 +2713,10 @@ test('the factory posts the design as the comment, remembers it, and lifts the g
   expect(cmds[0]).toContain('issues/5/comments')
   expect(cmds[0]).toContain('<!-- code-factory:design -->')
   expect(cmds[0]).toContain('Add a dark mode toggle')
-  expect(await instructionsOf($)).toBe('')
   expect(await bash($, 'git status')).not.toContain('can only Read')
   const again = (await $.command.run({ command: 'factory-watch', args: 'now' } as never)).text as string
   expect(again).not.toContain('Designing #5')
+  expect(again).not.toContain('Not acting now')
   expect(again).toContain('Designing #7 now.')
 })
 
@@ -2813,14 +2846,14 @@ test('/factory-exit stops a running loop, closes the dashboard, clears the statu
 
 test('/factory-exit drops an open interview and its instructions', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
-  const fx = setup($, on, { settings: { watchIssues: false } })
+  const fx = setup($, on, heldProbe())
   fx.live.usd = 1
   await $.command.run({ command: 'factory-design', args: '' } as never)
   await clock.advance(1000)
   await mainTurn($, { answer: 'what should it build?' })
-  expect(await instructionsOf($)).not.toBe('')
+  expect(await held($)).toBe(true)
   await $.command.run({ command: 'factory-exit' } as never)
-  expect(await instructionsOf($)).toBe('')
+  expect(await held($)).toBe(false)
 })
 
 test('/factory-exit leaves the guards of a factory turn that is still running in place until it ends', async ($, on) => {
@@ -2831,7 +2864,8 @@ test('/factory-exit leaves the guards of a factory turn that is still running in
   await clock.advance(1000)
   const out = (await $.command.run({ command: 'factory-exit' } as never)).text as string
   expect(out).toContain('finishes under the guards')
-  expect(await instructionsOf($)).not.toBe('')
+  expect(await instructionsOf($)).toContain('CODE FACTORY: work item T-001')
+  expect(await bash($, 'git push origin main')).toContain('never push to main')
   expect(busy.state().autopilot).toBe(false)
 })
 
@@ -3190,7 +3224,7 @@ test('/code-factory:start typed by the person starts the loop once its own turn 
   await mainTurn($, { turnId: 'sk' })
   expect(fx.state().autopilot).toBe(true)
   await clock.advance(1000)
-  expect(fx.live.submitted.some(t => t.includes('T-001'))).toBe(true)
+  expect(heads(fx).some(t => t.includes('T-001'))).toBe(true)
 })
 
 test('the start skill starts nothing when no typed prompt armed it', async ($, on) => {
@@ -3237,7 +3271,7 @@ test('a slow dashboard open after the start skill does not let the skill turn su
   await $.turn.start({ text: '/code-factory:start', turnId: 'sk' } as never)
   await mainTurn($, { turnId: 'sk' })
   await clock.advance(2000)
-  expect(fx.live.submitted.filter(t => t.includes('T-001')).length).toBe(1)
+  expect(heads(fx).filter(t => t.includes('T-001')).length).toBe(1)
 })
 
 test('a start skill prompt that never got its turn is dropped by the next prompt, so model text cannot start the loop later', async ($, on) => {
@@ -3408,4 +3442,33 @@ test('a finished design toasts and suggests /factory-approve; an unfinished turn
   await mainTurn($, { answer: 'Nothing changed.\nDESIGN-DONE' })
   await clock.advance(1000)
   expect(suggested).toEqual(['/factory-approve'])
+})
+
+test('two factory prompts in one session each carry their own instructions in the submitted message', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const fx = setup($, on, { settings: { requireReview: true } })
+  await $.command.run({ command: 'factory-start' } as never)
+  await clock.advance(1000)
+  const work = fx.live.submitted.at(-1)!
+  expect(work.startsWith('CODE FACTORY: work item T-001')).toBe(true)
+  expect(work).toContain('Work autonomously')
+  expect(work.endsWith(TURN_ONLY_NOTE)).toBe(true)
+  const review = work.split('-----\n')[1]!
+  const branch = /Repository branch: (\S+),/.exec(review)![1]!
+  expect(normalizeText(review)).toBe(normalizeText(reviewAgentPrompt(parseSettings(fx.files['.factory/settings.json']!).settings, branch)))
+  await mainTurn($)
+  await $.command.run({ command: 'factory-stop' } as never)
+  await $.command.run({ command: 'factory-design', args: '' } as never)
+  await clock.advance(1000)
+  const design = fx.live.submitted.at(-1)!
+  expect(design.startsWith('Code factory: design interview\n')).toBe(true)
+  expect(design).toContain('You are running the DESIGN PHASE')
+  expect(design).not.toContain('Work autonomously')
+  expect(design.includes(TURN_ONLY_NOTE)).toBe(false)
+  expect((await $.prompt.compose({ model: 'claude-sonnet-5-5', promptModel: 'claude-sonnet-5-5', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [] })).sections.some((x: { id: string }) => x.id === 'code-factory:instructions')).toBe(false)
+})
+
+test('a factory prompt that quotes the start skill heading is not taken for the skill turn', async () => {
+  expect(isStartSkillTurn(`Code factory: design for issue #5\n\n${START_SKILL_HEADING}`)).toBe(false)
+  expect(isStartSkillTurn(`${START_SKILL_HEADING}\n\nAnswer one line.`)).toBe(true)
 })

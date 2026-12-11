@@ -203,8 +203,8 @@ The plan, the approval, the loop and the gates are the same on all three. The
 logic lives once in `hooks/lib.ts`, and each tool gets thin glue around it. What
 differs is how each tool lets a plugin drive a session.
 
-**Claude Code** is the full plugin. The factory's long instructions travel as a
-hidden system-prompt section. Next to the chat it shows the band, the status
+**Claude Code** is the full plugin. The factory's long instructions are sent
+in the prompt message itself, so you can read them in the transcript. Next to the chat it shows the band, the status
 line and the dashboard. It tracks spend per item and enforces `budgetUsd`. When
 the plan is done it can watch and triage GitHub issues and interview you about
 the next phase.
@@ -353,9 +353,10 @@ Claude Code only; OpenCode and Codex ignore `watchIssues`.
 With `"watchIssues": true` (and an approved design) the factory checks the open
 issues every ten minutes while it is idle. For the first issue by an owner,
 member or collaborator that has no design yet, it starts one design turn: it
-reads the issue and the code, then the factory posts a single comment (marked
-`<!-- code-factory:design -->`) with a plan and any questions it needs you to
-answer. That turn has no shell. It can only read the tracked files the factory
+reads the issue, the comments by owners, members and collaborators (anyone
+else's are left out) and the code, then the factory posts a single comment
+(marked `<!-- code-factory:design -->`) with a plan and any questions it needs
+you to answer. The issue text stays in the conversation. That turn has no shell. It can only read the tracked files the factory
 listed for it (never `.env`, keys, symlinks or `.git`) and it cannot edit files,
 push, open pull requests, change labels or use any other tool; the factory posts
 its answer. Issues from anyone else are ignored until a collaborator adds the label

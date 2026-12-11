@@ -71,9 +71,11 @@ import {
   repoKey,
   safeLines,
   deny,
+  factoryMessage,
   rebaseMark,
   roadmapExpired,
   isSafeBranchName,
+  isTrustedAuthor,
   isRoadmapDone,
   isDesignDone,
   APPROVE_TOAST,
@@ -659,7 +661,7 @@ async function pause($: Dollar, state: FactoryState, rawReason: string, byPerson
   return true
 }
 
-type Instructions = { text: string; isDesign: boolean; roadmapAt: number | null; lastAt: number; turns: number }
+type Instructions = { isDesign: boolean; roadmapAt: number | null; lastAt: number; turns: number }
 let instructions: Instructions | null = null
 type IssueTurn = { number: number; allowed: ReadonlySet<string>; at: number; label: string; turnId: string | null; voided: boolean }
 const ISSUE_TURN_MS = 30 * 60000
@@ -678,14 +680,18 @@ function submit($: Dollar, full: string, label?: string, isDesign = false, guard
   lastActivityAt = -1
   isArmed = !isDesign || guarded
   expectReport = false
-  instructions = { text: full, isDesign, roadmapAt, lastAt: roadmapAt ?? 0, turns: 0 }
-  const headline = stripControls(label ?? full.split('\n', 1)[0]!).slice(0, 200)
-  $.prompt.submit({ text: `${headline}\n(The full instructions are the "code-factory:instructions" section of your system prompt; follow them.)` }).catch(() => {
+  instructions = { isDesign, roadmapAt, lastAt: roadmapAt ?? 0, turns: 0 }
+  $.prompt.submit({ text: factoryMessage(full, label, isDesign) }).catch(() => {
     instructions = null
     issueTurn = null
     isFactoryTurn = false
     isArmed = false
   })
+}
+
+async function holdsInstructions($: Dollar): Promise<boolean> {
+  if (instructions && instructions.roadmapAt !== null && roadmapExpired(instructions.roadmapAt, instructions.lastAt, instructions.turns, await $.clock.now())) instructions = null
+  return instructions !== null
 }
 
 function dropRoadmap(): void {
@@ -1630,7 +1636,7 @@ async function exitCmd($: Dollar): Promise<{ text: string }> {
   } catch {
     closed = false
   }
-  return { text: `Left factory mode: the loop is stopped and the band, status line and dashboard are hidden.${inFlight ? ' The turn already running finishes under the guards first.' : " The factory's instructions and guards are off."}${closed ? '' : ' The dashboard could not be closed; /factory-dashboard off closes it.'} /factory-start, /factory-design or /factory-dashboard brings it back.` }
+  return { text: `Left factory mode: the loop is stopped and the band, status line and dashboard are hidden.${inFlight ? ' The turn already running finishes under the guards first.' : " The factory's guards are off."}${closed ? '' : ' The dashboard could not be closed; /factory-dashboard off closes it.'} /factory-start, /factory-design or /factory-dashboard brings it back.` }
 }
 
 async function skipCmd($: Dollar, args: string): Promise<{ text: string }> {
@@ -1936,7 +1942,7 @@ async function withdrawApproval($: Dollar, n: number): Promise<void> {
 }
 
 async function watchIdle($: Dollar, snap: Snapshot): Promise<boolean> {
-  return !(snap.state.autopilot || (await integrityProblem(snap)) !== null || (await lockedByOther($)) || launchedHere !== null || isAdvancing || roadmapPending || mainTurnOpen || instructions !== null || issueTurn !== null || (await turnBusy($)))
+  return !(snap.state.autopilot || (await integrityProblem(snap)) !== null || (await lockedByOther($)) || launchedHere !== null || isAdvancing || roadmapPending || mainTurnOpen || (await holdsInstructions($)) || issueTurn !== null || (await turnBusy($)))
 }
 
 async function actOnApprovals($: Dollar, snap: Snapshot, got: { issues: WatchedIssue[]; me: string }, rows: readonly WatchRow[]): Promise<string[]> {
@@ -2000,7 +2006,7 @@ async function designContext($: Dollar, w: WatchedIssue): Promise<{ files: strin
       continue
     }
   }
-  return { files, ctx: { title: w.issue.title, association: w.issue.association, body: w.issue.body, comments: w.comments.map(c => ({ author: c.author, body: c.body })), files, docs } }
+  return { files, ctx: { title: w.issue.title, association: w.issue.association, body: w.issue.body, comments: w.comments.filter(c => isTrustedAuthor(c.association ?? '')).map(c => ({ author: c.author, body: c.body })), files, docs } }
 }
 
 const CLAIM_PREFIX = 'issue-claims/'
@@ -2364,21 +2370,6 @@ export const register: Register = (on, _options) => {
       void advance($)
     })
     return out
-  })
-
-  on('prompt.compose', async ($, e, next) => {
-    const out = await next(e)
-    if (!instructions) return out
-    if (instructions.roadmapAt !== null && roadmapExpired(instructions.roadmapAt, instructions.lastAt, instructions.turns, await $.clock.now())) {
-      instructions = null
-      return out
-    }
-    if (!instructions.isDesign) {
-      const state = await readState($)
-      if (!(state.approved && (state.autopilot || isArmed))) return out
-    }
-    const text = `These are the code factory loop's instructions for the main session. If you are a subagent (any task launched through the Agent tool, including one whose prompt starts with ${REVIEW_TAG}), ignore this whole section.\n\n${instructions.text}`
-    return { ...out, sections: [...out.sections, { id: 'code-factory:instructions', text, scope: 'session' as const }] }
   })
 
   // The person taking the wheel pauses the loop and takes the guards off.
