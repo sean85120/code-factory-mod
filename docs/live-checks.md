@@ -80,3 +80,18 @@ Added in 0.5.0, toast in 0.5.2. Skill `skills/start/SKILL.md`, handled in `promp
   - Step 3: the start is cancelled and one toast shows `/code-factory:start was cancelled before it ran`. The loop stays idle.
   - Step 4: the model's call of the skill starts nothing and shows no toast, because no typed prompt armed the request.
 - Report: the exact text the terminal sent for the typed prompt (or what `turn.start` showed, for example in `/factory-log` or the transcript), whether the skill turn had its own `turn.start` and `turn.complete`, the toast text in steps 1 and 3, and whether step 4 started anything.
+
+## Results
+
+Add a row each time a check is run, and open a bug item (`/factory-triage` or a `proposed` todo item) for every `fail`.
+
+| Check | Date | Plugin version | Result (pass, fail, partial, not run) | Notes |
+| --- | --- | --- | --- | --- |
+| 1. The Vox `Client` mounts in the pane | | | not run | |
+| 2. The `Client` overlay lines up with the `Raster` face | | | not run | |
+| 3. The pointer moves Vox's eyes, over the face area only | | | not run | |
+| 4. Sub-cell coordinates and terminal support | | | not run | |
+| 5. The surface module runs at the frame rate | | | not run | |
+| 6. The desktop surface | | | not run | |
+| 7. `/compact` during a review wait and the spend mark | | | not run | |
+| 8. Typing `/code-factory:start` starts the loop | | | not run | |
