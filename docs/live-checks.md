@@ -66,7 +66,7 @@ Added in 0.4.5. Module `hooks/vox-client.tsx`, key `vox-gaze`.
 
 ## 8. Typing `/code-factory:start` starts the loop
 
-Added in 0.5.0, toast in 0.5.2. Skill `skills/start/SKILL.md`, handled in `prompt.submit` and `turn.complete` of `hooks/register.tsx`. This is a separate session check, not a pane check: close the pane first so the band and status line are what you watch.
+Added in 0.5.0, toast in 0.5.2. Skill `skills/start/SKILL.md`, handled in `prompt.submit` and `turn.complete` of `hooks/register.tsx`. Watch the band and the status line; starting the loop reopens the pane, which is expected.
 
 - Preconditions: the plugin loaded at 0.5.2 or later, an approved plan with at least one `todo` item, the loop idle (`/factory-stop` if it runs).
 - Steps:
