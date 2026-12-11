@@ -2164,10 +2164,13 @@ test('a slow interview stays alive past an hour in total while turns keep coming
 
 test('an answered AskUserQuestion counts as interview activity for the idle deadline', async ($, on) => {
   const { clock } = await roadmapRunning($, on)
+  await mainTurn($)
   await clock.advance(ROADMAP_IDLE_MS - 60000)
   await $.tool.call({ tool: 'AskUserQuestion', questions: [] } as never)
   await clock.advance(ROADMAP_IDLE_MS - 60000)
   expect(await held($)).toBe(true)
+  await clock.advance(60000)
+  expect(await held($)).toBe(false)
 })
 
 test('the next-phase interview instructions end at the turn cap, and survive a long interview within it', async ($, on) => {
