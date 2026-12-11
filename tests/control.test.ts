@@ -2851,6 +2851,7 @@ test('/factory-exit leaves the guards of a factory turn that is still running in
   const out = (await $.command.run({ command: 'factory-exit' } as never)).text as string
   expect(out).toContain('finishes under the guards')
   expect(await instructionsOf($)).toContain('CODE FACTORY: work item T-001')
+  expect(await bash($, 'git push origin main')).toContain('never push to main')
   expect(busy.state().autopilot).toBe(false)
 })
 
