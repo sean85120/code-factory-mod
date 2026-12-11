@@ -158,7 +158,7 @@
 - depends: none
 
 ## T-021 [chore] Results table in the live-checks doc
-- status: todo
+- status: done
 - version: 0.5.6
 - how: Append a "Results" section to the end of docs/live-checks.md: one Markdown table with the columns Check, Date, Plugin version, Result (pass, fail, partial, not run), Notes, and one row per existing check (1 to 8), all `not run`, plus one sentence saying to add a row each time a check is run and to open a bug item (`/factory-triage` or a `proposed` todo item) for every fail. Add a 0.5.6 CHANGELOG section (Added: results table in docs/live-checks.md). Bump to 0.5.6 in the same five places as T-020. Docs only. Rejected: a script that parses the table (nothing reads it), storing results in `.factory/` (runtime files are gitignored, so the history would be lost).
 - accept: docs/live-checks.md ends with a Results table that has eight rows, one per check, all `not run`, and the instruction sentence; CHANGELOG has a 0.5.6 section; `scripts/check-version.sh` passes at 0.5.6 and the plugin suite and port specs still pass.

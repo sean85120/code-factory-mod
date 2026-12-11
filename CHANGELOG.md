@@ -7,6 +7,12 @@ minor version may change behavior).
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-11
+
+### Added
+
+- A results table at the end of `docs/live-checks.md`, with one row per live check.
+
 ## [0.5.5] - 2026-12-11
 
 ### Changed
