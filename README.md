@@ -353,9 +353,10 @@ Claude Code only; OpenCode and Codex ignore `watchIssues`.
 With `"watchIssues": true` (and an approved design) the factory checks the open
 issues every ten minutes while it is idle. For the first issue by an owner,
 member or collaborator that has no design yet, it starts one design turn: it
-reads the issue and the code, then the factory posts a single comment (marked
-`<!-- code-factory:design -->`) with a plan and any questions it needs you to
-answer. That turn has no shell. It can only read the tracked files the factory
+reads the issue, the comments by owners, members and collaborators (anyone
+else's are left out) and the code, then the factory posts a single comment
+(marked `<!-- code-factory:design -->`) with a plan and any questions it needs
+you to answer. The issue text stays in the conversation. That turn has no shell. It can only read the tracked files the factory
 listed for it (never `.env`, keys, symlinks or `.git`) and it cannot edit files,
 push, open pull requests, change labels or use any other tool; the factory posts
 its answer. Issues from anyone else are ignored until a collaborator adds the label

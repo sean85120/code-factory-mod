@@ -75,6 +75,7 @@ import {
   rebaseMark,
   roadmapExpired,
   isSafeBranchName,
+  isTrustedAuthor,
   isRoadmapDone,
   isDesignDone,
   APPROVE_TOAST,
@@ -2005,7 +2006,7 @@ async function designContext($: Dollar, w: WatchedIssue): Promise<{ files: strin
       continue
     }
   }
-  return { files, ctx: { title: w.issue.title, association: w.issue.association, body: w.issue.body, comments: w.comments.map(c => ({ author: c.author, body: c.body })), files, docs } }
+  return { files, ctx: { title: w.issue.title, association: w.issue.association, body: w.issue.body, comments: w.comments.filter(c => isTrustedAuthor(c.association ?? '')).map(c => ({ author: c.author, body: c.body })), files, docs } }
 }
 
 const CLAIM_PREFIX = 'issue-claims/'

@@ -2621,6 +2621,17 @@ const openIssue = (n: number, o: Record<string, unknown> = {}) => ({ number: n, 
 const LS_FILES = ['src/a.ts', 'README.md', 'secrets/.env.local'].map(f => `100644 ${'a'.repeat(40)} 0\t${f}`).join('\0')
 const watchRun = (nodes: unknown[]) => (cmd: string) => (cmd.startsWith('gh api graphql') ? ghIssues(nodes) : cmd.startsWith('git ls-files') ? LS_FILES : undefined)
 
+test('the design turn reads only collaborator comments, because its message stays in the conversation after the restriction lifts', async ($, on) => {
+  const comment = (login: string, body: string, authorAssociation?: string) => ({ author: { login }, body, createdAt: '2026-11-16T09:00:00Z', lastEditedAt: null, ...(authorAssociation === undefined ? {} : { authorAssociation }) })
+  const nodes = [openIssue(5, { comments: { nodes: [comment('maria', 'MEMBER-WORDS', 'MEMBER'), comment('stranger', 'OUTSIDER-WORDS', 'NONE'), comment('drive-by', 'CONTRIBUTOR-WORDS', 'CONTRIBUTOR'), comment('ghost', 'UNKNOWN-WORDS')] } })]
+  const { fx } = await startDesign($, on, {}, nodes)
+  const message = fx.live.submitted.at(-1)!
+  expect(message).toContain('MEMBER-WORDS')
+  expect(message).not.toContain('OUTSIDER-WORDS')
+  expect(message).not.toContain('CONTRIBUTOR-WORDS')
+  expect(message).not.toContain('UNKNOWN-WORDS')
+})
+
 test('/factory-watch lists what the factory would do and submits nothing, even with watchIssues on', async ($, on) => {
   const fx = setup($, on, { settings: { watchIssues: true }, run: watchRun([openIssue(5), openIssue(6, { authorAssociation: 'NONE' })]) })
   const text = (await $.command.run({ command: 'factory-watch', args: '' } as never)).text

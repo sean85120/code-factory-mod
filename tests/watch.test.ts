@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { DEFAULT_SETTINGS, DESIGN_MARKER, LABEL_GO, WATCH_INTERVAL_MS, answerItem, appendIssueItem, decisionsHash, designComment, designItem, designFileList, designReadAllowed, issueDesignPrompt, parseIssueFacts, parseSettings, permissionActors, scanIssues, watchReport } from '../hooks/lib'
+import { DEFAULT_SETTINGS, DESIGN_MARKER, ISSUE_QUERY, LABEL_GO, WATCH_INTERVAL_MS, answerItem, appendIssueItem, decisionsHash, designComment, designItem, designFileList, designReadAllowed, issueDesignPrompt, parseIssueFacts, parseSettings, permissionActors, scanIssues, watchReport } from '../hooks/lib'
 import { parseTodo } from '../hooks/lib'
 import type { DesignContext } from '../hooks/lib'
 
@@ -14,7 +14,7 @@ test('parseIssueFacts reads issues, labels, comments, label events and the lates
         title: 'Add\u001b[31m dark mode',
         lastEditedAt: '2026-11-16T10:00:00Z',
         labels: { nodes: [{ name: 'bug' }, { name: LABEL_GO }] },
-        comments: { nodes: [{ author: { login: 'factory-bot' }, body: `${DESIGN_MARKER} plan`, createdAt: '2026-11-16T09:00:00Z', lastEditedAt: null }, { author: null, body: 'ghost', createdAt: 'nonsense', lastEditedAt: null }] },
+        comments: { nodes: [{ author: { login: 'factory-bot' }, authorAssociation: 'OWNER', body: `${DESIGN_MARKER} plan`, createdAt: '2026-11-16T09:00:00Z', lastEditedAt: null }, { author: null, body: 'ghost', createdAt: 'nonsense', lastEditedAt: null }] },
         timelineItems: { nodes: [{ __typename: 'LabeledEvent', createdAt: '2026-11-16T09:30:00Z', actor: { login: 'maria' }, label: { name: LABEL_GO } }, { __typename: 'RenamedTitleEvent', createdAt: '2026-11-16T09:10:00Z' }, { __typename: 'RenamedTitleEvent', createdAt: '2026-11-16T09:40:00Z' }] },
       }),
     ]),
@@ -26,7 +26,9 @@ test('parseIssueFacts reads issues, labels, comments, label events and the lates
   expect(w.issue.editedAt).toBe(Date.parse('2026-11-16T10:00:00Z'))
   expect(w.issue.renamedAt).toBe(Date.parse('2026-11-16T09:40:00Z'))
   expect(w.events).toEqual([{ label: LABEL_GO, actor: 'maria', permission: '', at: Date.parse('2026-11-16T09:30:00Z') }])
-  expect(w.comments[1]).toEqual({ author: '', body: 'ghost', at: 0, editedAt: null })
+  expect(w.comments[1]).toEqual({ author: '', association: '', body: 'ghost', at: 0, editedAt: null })
+  expect(w.comments[0]!.association).toBe('OWNER')
+  expect(ISSUE_QUERY).toContain('comments(last:50){nodes{author{login} authorAssociation ')
 })
 
 test('parseIssueFacts refuses a reply it cannot read and skips nodes without a valid number', () => {
