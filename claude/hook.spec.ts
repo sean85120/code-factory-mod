@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { lstatSync, symlinkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -48,7 +48,7 @@ test('commands are read from /factory-x and the namespaced form only', () => {
   assert.equal(claudeCommandOf('/factory'), null)
 })
 
-test('the review spawn must be a plain foreground general-purpose agent', () => {
+test('the review spawn must be a plain general-purpose agent', () => {
   const base = { description: 'Review', prompt: 'p', subagent_type: 'general-purpose', run_in_background: false }
   assert.equal(claudePlainReview(base, 'prompt'), true)
   assert.equal(claudePlainReview({ prompt: 'p' }, 'prompt'), true)
@@ -97,6 +97,17 @@ test('a live loop denies a base-branch push, a state write and an edit of .claud
     assert.deepEqual(await pre(tool, { command: 'git status' }), {}, tool)
   }
   assert.deepEqual(await pre('Write', { file_path: 'src/a.ts', content: '' }), {})
+  mkdirSync(join(dir, '.claude'))
+  symlinkSync('.factory', join(dir, 'ff'))
+  const from = (cwd: string, tool_name: string, tool_input: Record<string, unknown>) => handle({ hook_event_name: 'PreToolUse', cwd, session_id: 's', tool_name, tool_input }, env, dir)
+  assert.equal(decision(await from(join(dir, '.factory'), 'Write', { file_path: 'state.json', content: '{}' })), 'deny')
+  assert.equal(decision(await from(join(dir, '.factory'), 'Edit', { file_path: './lock.json', old_string: 'a', new_string: 'b' })), 'deny')
+  assert.equal(decision(await from(join(dir, '.claude'), 'Write', { file_path: 'settings.json', content: '{}' })), 'deny')
+  assert.equal(decision(await from(dir, 'Write', { file_path: 'ff/state.json', content: '{}' })), 'deny')
+  assert.equal(decision(await from(dir, 'mcp__files__write_file', { path: join(dir, '.factory/state.json'), content: '{}' })), 'deny')
+  assert.equal(decision(await from(join(dir, '.factory'), 'mcp__files__write_file', { path: 'state.json' })), 'deny')
+  assert.deepEqual(await from(join(dir, '.factory'), 'Write', { file_path: 'evidence/log.txt', content: '' }), {})
+  assert.deepEqual(await from(dir, 'mcp__files__write_file', { path: 'src/a.ts' }), {})
 })
 
 test('/factory-start hands over the work item, Stop continues with the whole next step inline, a typed prompt pauses', async () => {
@@ -299,4 +310,13 @@ test('an installed copy (symlinks copied as files) runs as Claude Code runs it a
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stderr, '')
   assert.match(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason, /force-push/)
+  const linked = join(mkdtempSync(join(tmpdir(), 'cf-claude-link-')), 'plugin')
+  symlinkSync(copy, linked)
+  const viaLink = spawnSync('sh', ['-c', hooks.hooks.PreToolUse![0]!.hooks[0]!.command], {
+    cwd: tmpdir(),
+    env: { ...process.env, CLAUDE_PLUGIN_ROOT: linked, CLAUDE_PLUGIN_DATA: env.CLAUDE_PLUGIN_DATA!, CLAUDE_PROJECT_DIR: dir },
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', cwd: dir, session_id: 's', tool_name: 'Bash', tool_input: { command: 'git push --force origin x' } }),
+    encoding: 'utf8',
+  })
+  assert.match(JSON.parse(viaLink.stdout).hookSpecificOutput.permissionDecisionReason, /force-push/)
 })

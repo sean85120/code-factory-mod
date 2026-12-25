@@ -7,9 +7,10 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 
 import { createFactory, gateCommand, patchTargets, PENDING_REVIEWER } from './factory.ts'
 import type { Host, Prompt, Reply } from './factory.ts'
@@ -353,6 +354,18 @@ export function carriesCommand(value: unknown, flavor: Flavor, depth = 0): boole
   return Object.values(value as Obj).some(v => carriesCommand(v, flavor, depth + 1))
 }
 
+export function writeTargets(toolInput: Obj, dir: string, callDir: string | null): string[] {
+  const out: string[] = []
+  for (const k of ['file_path', 'path', 'notebook_path']) {
+    const p = str(toolInput[k])
+    if (!p) continue
+    out.push(p)
+    const abs = isAbsolute(p) ? p : resolve(callDir ?? dir, p)
+    out.push(abs, relative(dir, abs), relative(dir, real(dirname(abs))) + '/' + abs.slice(dirname(abs).length + 1))
+  }
+  return out
+}
+
 const MESSAGE_TOOLS = new Set(['send_input', 'send_message', 'SendMessage', 'resume_agent'])
 const SPAWN_TOOLS = new Set(['spawn_agent', 'Agent', 'Task'])
 
@@ -408,7 +421,7 @@ async function dispatch(event: string, input: HookInput, dir: string, dataDir: s
         }
         if (tool === 'apply_patch' || tool === 'Edit' || tool === 'Write' || tool === 'MultiEdit' || tool === 'NotebookEdit') {
           const callDir = input.cwd ? real(input.cwd) : null
-          const paths = [...patchTargets(shellCommand(toolInput) || str(toolInput.patch) || str(toolInput.input), dir, callDir), str(toolInput.file_path), str(toolInput.path), str(toolInput.notebook_path)].filter(Boolean)
+          const paths = [...patchTargets(shellCommand(toolInput) || str(toolInput.patch) || str(toolInput.input), dir, callDir), ...writeTargets(toolInput, dir, callDir)].filter(Boolean)
           const reason = await factory.guardWrite(paths, actor)
           return withNotices(reason ? deny(reason) : {})
         }
@@ -432,6 +445,11 @@ async function dispatch(event: string, input: HookInput, dir: string, dataDir: s
           }
           if (r && 'prompt' in r) return withNotices({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: withPrompt(toolInput, field, r.prompt) } })
           return {}
+        }
+        const named = writeTargets(toolInput, dir, input.cwd ? real(input.cwd) : null)
+        if (named.length > 0) {
+          const reason = await factory.guardWrite(named, actor)
+          if (reason) return withNotices(deny(reason))
         }
         return {}
       } catch (err) {
@@ -517,6 +535,15 @@ async function readStdin(): Promise<string> {
   const chunks: Buffer[] = []
   for await (const c of process.stdin) chunks.push(c as Buffer)
   return Buffer.concat(chunks).toString('utf8')
+}
+
+export function isEntry(moduleUrl: string, argv1: string | undefined): boolean {
+  if (!argv1) return false
+  try {
+    return moduleUrl === pathToFileURL(realpathSync(argv1)).href
+  } catch {
+    return false
+  }
 }
 
 export async function main(flavor: Flavor, sessionDir: string = process.cwd()): Promise<void> {
