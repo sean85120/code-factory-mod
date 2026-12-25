@@ -414,6 +414,11 @@ async function dispatch(event: string, input: HookInput, dir: string, dataDir: s
             const denied = await factory.guardWrite(patched, actor)
             if (denied) return withNotices(deny(denied))
           }
+          if (tool !== 'Bash') {
+            const named = writeTargets(toolInput, dir, callDir)
+            const refused = named.length > 0 ? await factory.guardWrite(named, actor) : null
+            if (refused) return withNotices(deny(refused))
+          }
           const reason = await factory.guardShell(gateCommand(command, dir, callDir), actor)
           if (reason) return withNotices(deny(reason))
           if (flavor.refuseBareShell && bareInteractiveShell(command) && (await factory.guardsLive())) return withNotices(deny('code-factory: no interactive shells or REPLs while the factory loop runs; run each command directly so the gates can check it.'))

@@ -106,6 +106,7 @@ test('a live loop denies a base-branch push, a state write and an edit of .claud
   assert.equal(decision(await from(dir, 'Write', { file_path: 'ff/state.json', content: '{}' })), 'deny')
   assert.equal(decision(await from(dir, 'mcp__files__write_file', { path: join(dir, '.factory/state.json'), content: '{}' })), 'deny')
   assert.equal(decision(await from(join(dir, '.factory'), 'mcp__files__write_file', { path: 'state.json' })), 'deny')
+  assert.equal(decision(await from(dir, 'mcp__edit__str_replace_editor', { command: 'create', path: join(dir, '.factory/state.json'), file_text: '{}' })), 'deny')
   assert.deepEqual(await from(join(dir, '.factory'), 'Write', { file_path: 'evidence/log.txt', content: '' }), {})
   assert.deepEqual(await from(dir, 'mcp__files__write_file', { path: 'src/a.ts' }), {})
 })
