@@ -389,7 +389,7 @@ async function dispatch(event: string, input: HookInput, dir: string, dataDir: s
       if (!WRITES_TEXT.has(tool) && carriesCommand(toolInput, flavor)) return deny(TYPED_ONLY_DENY)
       try {
         if (flavor.bindFromTranscript) await bindReviewer(input, dir, dataDir, factory)
-        if (tool === 'Bash') {
+        if (tool === 'Bash' || (!WRITES_TEXT.has(tool) && !SPAWN_TOOLS.has(tool) && !MESSAGE_TOOLS.has(tool) && shellCommand(toolInput) !== '')) {
           if (gitElsewhere(shellCommand(toolInput), dir, input.cwd ?? null) && (await factory.guardsLive())) return withNotices(deny(GIT_ELSEWHERE_DENY))
           const command = shellCommand(toolInput)
           const callDir = input.cwd ? real(input.cwd) : null
@@ -423,6 +423,7 @@ async function dispatch(event: string, input: HookInput, dir: string, dataDir: s
             return withNotices(r && 'deny' in r ? deny(r.deny) : {})
           }
           const prompt = field.includes('.') ? str(asObj((toolInput[field.split('.')[0]!] as unknown[])[Number(field.split('.')[1])]).text) : str(toolInput[field])
+          if (flavor.bindFromTranscript && (await factory.readState()).reviewAgentId !== PENDING_REVIEWER) await rm(issuedFile(dataDir, dir), { force: true })
           const r = await factory.reviewSpawn(prompt, actor, flavor.plainReview(toolInput, field))
           if (r && 'deny' in r) return withNotices(deny(r.deny))
           if (r && 'prompt' in r && flavor.bindFromTranscript) {
@@ -448,6 +449,7 @@ async function dispatch(event: string, input: HookInput, dir: string, dataDir: s
       // The reviewer is bound only to the id its own spawn returned, never to
       // whichever agent happens to start first.
       if (SPAWN_TOOLS.has(tool) && reviewField(asObj(input.tool_input))) {
+        if (flavor.bindFromTranscript) await rm(issuedFile(dataDir, dir), { force: true })
         const id = agentIdFrom(input.tool_response)
         if (!id) {
           await factory.reviewLaunchFailed()

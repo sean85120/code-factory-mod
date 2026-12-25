@@ -91,6 +91,11 @@ test('a live loop denies a base-branch push, a state write and an edit of .claud
   assert.equal(decision(await pre('NotebookEdit', { notebook_path: '.claude/agents/x.ipynb', new_source: '' })), 'deny')
   assert.deepEqual(await pre('Bash', { command: 'git status' }), {})
   assert.deepEqual(await pre('Bash', { command: 'bash' }), {})
+  for (const tool of ['Monitor', 'PowerShell', 'mcp__shell__run']) {
+    assert.match(JSON.stringify(await pre(tool, { command: 'git push --force origin main' })), /force-push/, tool)
+    assert.match(JSON.stringify(await pre(tool, { command: "printf '{}' > .factory/state.json" })), /controlled by the person/, tool)
+    assert.deepEqual(await pre(tool, { command: 'git status' }), {}, tool)
+  }
   assert.deepEqual(await pre('Write', { file_path: 'src/a.ts', content: '' }), {})
 })
 
@@ -224,6 +229,30 @@ test('a reviewer of an earlier round is never bound as the next round\'s reviewe
   assert.equal(stateOf(dir).reviewAgentId, 'R2bbbbbb')
   await hook({ hook_event_name: 'SubagentStop', cwd: dir, session_id: 's', agent_id: 'R2bbbbbb', last_assistant_message: 'FACTORY-OPEN: a.ts:1 bug\nFACTORY-REVIEW: danger=2 medium=0 security=0 sha=abcdef0' }, env)
   assert.deepEqual(stateOf(dir).review, { danger: 2, medium: 0, security: 0, sha: 'abcdef0' })
+})
+
+test('a reviewer bound through its spawn result leaves no prompt hash for the next round to match', async () => {
+  const { dir, env } = repo({ autopilot: false })
+  await hook({ hook_event_name: 'UserPromptSubmit', cwd: dir, session_id: 's', prompt: '/factory-start' }, env)
+  const prompt = reviewAgentPrompt(parseSettings(SETTINGS).settings, branchFor(parseTodo(TODO)[0]!))
+  const call = { description: 'Independent review', prompt, subagent_type: 'general-purpose' }
+  const hashes = () => { try { return readdirSync(join(env.CLAUDE_PLUGIN_DATA!, 'review-prompts')).length } catch { return 0 } }
+  const transcript = join(mkdtempSync(join(tmpdir(), 'cf-claude-tr-')), 'sess.jsonl')
+  mkdirSync(join(transcript.slice(0, -6), 'subagents'), { recursive: true })
+  const spawn = async () => String(((await hook({ hook_event_name: 'PreToolUse', cwd: dir, session_id: 's', tool_name: 'Agent', tool_input: call }, env)).hookSpecificOutput as { updatedInput: { prompt: string } }).updatedInput.prompt)
+  const act = (agent_id: string) => hook({ hook_event_name: 'PreToolUse', cwd: dir, session_id: 's', transcript_path: transcript, tool_name: 'Bash', tool_input: { command: 'git rev-parse HEAD' }, agent_id }, env)
+
+  const first = await spawn()
+  assert.equal(hashes(), 1)
+  writeFileSync(join(transcript.slice(0, -6), 'subagents', 'agent-R1aaaaaa.jsonl'), `${JSON.stringify({ type: 'user', agentId: 'R1aaaaaa', message: { role: 'user', content: first } })}\n`)
+  await hook({ hook_event_name: 'PostToolUse', cwd: dir, session_id: 's', tool_name: 'Agent', tool_input: { ...call, prompt: first }, tool_response: { status: 'async_launched', agentId: 'R1aaaaaa' } }, env)
+  assert.equal(stateOf(dir).reviewAgentId, 'R1aaaaaa')
+  assert.equal(hashes(), 0)
+  await hook({ hook_event_name: 'SubagentStop', cwd: dir, session_id: 's', agent_id: 'R1aaaaaa', last_assistant_message: 'FACTORY-OPEN: a.ts:1 bug\nFACTORY-REVIEW: danger=1 medium=0 security=0 sha=abcdef0' }, env)
+
+  writeFileSync(join(dir, '.factory/state.json'), JSON.stringify({ ...stateOf(dir), reviewAgentId: 'pending', reviewAgentAt: Date.now(), reviewWaitMs: 1800000 }))
+  await act('R1aaaaaa')
+  assert.equal(stateOf(dir).reviewAgentId, 'pending')
 })
 
 test('a budget or a review model is refused: this plugin can enforce neither', async () => {
