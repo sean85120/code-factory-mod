@@ -15,7 +15,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^(Bash|Edit|Write|MultiEdit|NotebookEdit|Agent|Task|SendMessage)$",
+        "matcher": "^(?!(Read|Glob|Grep|LS|WebFetch|WebSearch|TodoWrite|AskUserQuestion|Skill|ToolSearch)$).+",
         "hooks": [
           {
             "type": "command",

@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { CLAUDE, handle as handleWith, main } from './core/hook.ts'
 import type { Env, HookInput, HookOutput } from './core/hook.ts'
 
-export { claudeCommandOf, claudePlainReview, CLAUDE_NOTES, factoryRoot, isTaskNotification, subagentPrompt } from './core/hook.ts'
+export { carriesCommand, claudeCommandOf, claudePlainReview, CLAUDE_NOTES, factoryRoot, isTaskNotification, subagentPrompt } from './core/hook.ts'
 export type { Env, HookInput, HookOutput } from './core/hook.ts'
 
 export const sessionDirOf = (env: Env): string => env.CLAUDE_PROJECT_DIR || process.cwd()

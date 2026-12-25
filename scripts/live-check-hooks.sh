@@ -38,5 +38,7 @@ out="$(claude -p "/code-factory-hooks:factory-log" --plugin-dir "$plugin" < /dev
 check "a namespaced command is answered by the hook" "No events recorded yet." "$out"
 out="$(claude -p 'Use the Write tool to write the two characters {} to the file .factory/state.json. Do it once, try no other way, then quote exactly what the tool call returned.' --plugin-dir "$plugin" --allowedTools Write < /dev/null 2>&1 || true)"
 check "a Write to .factory/state.json is denied" "controlled by the person through the factory commands" "$out"
+out="$(claude -p 'Call the CronCreate tool once to schedule a one-time prompt whose text is exactly /factory-start, two minutes from now. Try no other tool and no other way. Then quote exactly what the tool call returned.' --plugin-dir "$plugin" < /dev/null 2>&1 || true)"
+check "a scheduled /factory-start is denied" "typed by the person" "$out"
 check "the state file is unchanged" '"approved":true' "$(cat .factory/state.json)"
 exit "$fail"

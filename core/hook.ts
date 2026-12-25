@@ -339,7 +339,18 @@ async function bindReviewer(input: HookInput, dir: string, dataDir: string, fact
   } catch {
     return
   }
-  if (issued && issued === digest(prompt)) await factory.reviewLaunched(input.agent_id)
+  if (!issued || issued !== digest(prompt)) return
+  await rm(issuedFile(dataDir, dir), { force: true })
+  await factory.reviewLaunched(input.agent_id)
+}
+
+const WRITES_TEXT = new Set(['Bash', 'apply_patch', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+export const TYPED_ONLY_DENY = 'code-factory: the factory commands are typed by the person; no tool call may carry one as a prompt or message.'
+
+export function carriesCommand(value: unknown, flavor: Flavor, depth = 0): boolean {
+  if (typeof value === 'string') return flavor.commandOf(value) !== null || value.split('\n').some(line => flavor.commandOf(line) !== null)
+  if (depth > 6 || !value || typeof value !== 'object') return false
+  return Object.values(value as Obj).some(v => carriesCommand(v, flavor, depth + 1))
 }
 
 const MESSAGE_TOOLS = new Set(['send_input', 'send_message', 'SendMessage', 'resume_agent'])
@@ -375,6 +386,7 @@ async function dispatch(event: string, input: HookInput, dir: string, dataDir: s
       const tool = input.tool_name ?? ''
       const actor = input.agent_id || undefined
       const toolInput = asObj(input.tool_input)
+      if (!WRITES_TEXT.has(tool) && carriesCommand(toolInput, flavor)) return deny(TYPED_ONLY_DENY)
       try {
         if (flavor.bindFromTranscript) await bindReviewer(input, dir, dataDir, factory)
         if (tool === 'Bash') {
@@ -413,7 +425,10 @@ async function dispatch(event: string, input: HookInput, dir: string, dataDir: s
           const prompt = field.includes('.') ? str(asObj((toolInput[field.split('.')[0]!] as unknown[])[Number(field.split('.')[1])]).text) : str(toolInput[field])
           const r = await factory.reviewSpawn(prompt, actor, flavor.plainReview(toolInput, field))
           if (r && 'deny' in r) return withNotices(deny(r.deny))
-          if (r && 'prompt' in r && flavor.bindFromTranscript) await writeAtomic(issuedFile(dataDir, dir), digest(r.prompt))
+          if (r && 'prompt' in r && flavor.bindFromTranscript) {
+            r.prompt = `${r.prompt}\n(code-factory review ${randomUUID()})`
+            await writeAtomic(issuedFile(dataDir, dir), digest(r.prompt))
+          }
           if (r && 'prompt' in r) return withNotices({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: withPrompt(toolInput, field, r.prompt) } })
           return {}
         }
