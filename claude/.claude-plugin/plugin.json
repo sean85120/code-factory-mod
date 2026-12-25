@@ -1,0 +1,10 @@
+{
+  "name": "code-factory-hooks",
+  "version": "0.5.8",
+  "description": "code-factory as a plain command-hooks plugin, for Claude Code sessions that do not load mods: the design interview, the build loop PR by PR until CI-green merges, and the git/gh gates. No band, dashboard or spend ledger; install the code-factory mod for those, and never both.",
+  "author": { "name": "sean85120" },
+  "license": "MIT",
+  "homepage": "https://github.com/sean85120/code-factory",
+  "repository": "https://github.com/sean85120/code-factory",
+  "keywords": ["automation", "ci", "code-review", "github", "autonomous", "workflow"]
+}

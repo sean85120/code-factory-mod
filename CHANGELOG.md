@@ -7,6 +7,16 @@ minor version may change behavior).
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-25
+
+### Added
+
+- `code-factory-hooks`, the factory as a plain Claude Code command-hooks plugin (`claude/`, a second plugin in this marketplace), for sessions that do not load mods. It has the design interview, the loop and the git/gh gates of the Codex port: commands typed as `/factory-…`, the next step handed over by the `Stop` hook, the review through the `Agent` tool. No band, dashboard, spend ledger, issue watcher or interviews after the first; `budgetUsd` and `reviewModel` are refused. Install it or the `code-factory` mod, never both.
+
+### Changed
+
+- The Codex hook script's logic moved to `core/hook.ts`, shared with the new plugin; `codex/hook.ts` is now a thin entry and behaves as before.
+
 ## [0.5.7] - 2026-12-11
 
 ### Fixed
