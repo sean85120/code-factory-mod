@@ -1,5 +1,5 @@
 // The code factory's loop, commands and guards for hosts other than Claude Code
-// (OpenCode, Codex). It is a port of the core of hooks/register.tsx: the same
+// (OpenCode, Codex, Claude Code's hooks plugin). It is a port of the core of hooks/register.tsx: the same
 // files under .factory/, the same approval hash and the same gates, all built
 // from hooks/lib.ts, with the engine calls behind a small Host interface. What
 // Claude Code's runtime offers and these hosts do not (the band, the
@@ -103,6 +103,7 @@ export type Runtime = { epoch: number; turn: { kind: 'work' | 'design'; at: numb
 
 export interface Host {
   readonly name: string
+  readonly alternative?: string
   // Lock owner for this session; another owner holding a fresh lock keeps this
   // session hands-off.
   readonly owner: string
@@ -300,8 +301,8 @@ export function createFactory(host: Host) {
 
   // Settings this host cannot honour stop the loop instead of being ignored.
   function hostProblem(settings: Settings): string | null {
-    if (settings.budgetUsd > 0) return `settings.json budgetUsd is ${settings.budgetUsd}, but ${host.name} gives the factory no dollar figure to enforce it; set it to 0, or run the loop in Claude Code`
-    if (settings.reviewModel !== null) return `settings.json reviewModel is ${settings.reviewModel}, but ${host.name} cannot start the reviewer on a chosen model; set it to null, or run the loop in Claude Code`
+    if (settings.budgetUsd > 0) return `settings.json budgetUsd is ${settings.budgetUsd}, but ${host.name} gives the factory no dollar figure to enforce it; set it to 0, or ${host.alternative ?? 'run the loop in Claude Code'}`
+    if (settings.reviewModel !== null) return `settings.json reviewModel is ${settings.reviewModel}, but ${host.name} cannot start the reviewer on a chosen model; set it to null, or ${host.alternative ?? 'run the loop in Claude Code'}`
     return null
   }
 

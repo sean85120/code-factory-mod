@@ -21,6 +21,10 @@ issues with you, turns the ones worth doing into new items, and goes again.
 | Spend ledger and `budgetUsd` | ✓ | | |
 | Issue triage, issue watcher, next-phase interview | ✓ | | |
 
+Claude Code here means the `code-factory` mod. The `code-factory-hooks` plugin
+for Claude Code sessions without mods has the OpenCode and Codex column's
+features.
+
 All three read and write the same `.factory/` files, so a plan designed and
 approved in one tool can be built in another. Only one loop runs per repository
 at a time, whichever tool runs it. See [Claude Code, OpenCode and Codex](#claude-code-opencode-and-codex)
@@ -108,6 +112,30 @@ claude plugin install code-factory --marketplace sean85120/code-factory
 
 To run a working copy instead, clone the repository and start Claude Code with
 `claude --plugin-dir /path/to/code-factory`.
+
+### Claude Code without mods (the hooks plugin)
+
+`code-factory` above is a mod: its hooks are a code module that Claude Code's
+mod runtime loads. Where mods are not loaded (an organization policy, a build
+without them), install the same factory as a plain command-hooks plugin from the
+same marketplace:
+
+```
+claude plugin install code-factory-hooks --marketplace sean85120/code-factory
+```
+
+It needs **Node.js 22.6 or later** on `PATH`, which runs the hooks. Type the
+commands as `/code-factory-hooks:factory-design`, `…:factory-approve` and so on
+(the menu completes them from `/factory-`); a bare `/factory-start` is also read
+by the hook wherever Claude Code passes it on. It does what the Codex port does
+(see [below](#claude-code-opencode-and-codex)) and has no band, dashboard or
+spend ledger.
+
+Install the mod **or** the hooks plugin, never both: two copies would each try
+to answer your commands and drive the loop. The plugin's shared code is linked
+into its folder with symbolic links, which Claude Code copies as real files on
+install; a working copy on Windows needs `git config core.symlinks true` before
+cloning.
 
 ### OpenCode
 
@@ -224,6 +252,22 @@ the next phase.
   `compact`). Notices such as "paused" or "merged" go to the OpenCode log and
   are listed under `/factory-status`.
 
+**The Claude Code hooks plugin** (`code-factory-hooks`) runs the factory as
+command hooks, the same script as Codex with Claude Code's tool names:
+
+- A `UserPromptSubmit` hook runs the `/factory-…` command you type. A command
+  that only answers you is shown as a blocked prompt with the reply as its
+  reason ("UserPromptSubmit operation blocked by hook", then the reply); a
+  command that starts work adds the factory's instructions to that turn.
+- When a turn ends, the `Stop` hook hands over the next step with its full
+  instructions.
+- The gates run in `PreToolUse` for `Bash`, `Edit`, `Write`, `NotebookEdit`,
+  `Agent` and `SendMessage`. The reviewer is an `Agent` call; the factory binds
+  it by the prompt its own transcript starts with, and the `SubagentStop` hook
+  reads its verdict. A reviewer that runs in the background wakes the session
+  when it finishes, and that wake-up is not taken for a prompt of yours.
+- Interrupting a turn runs no hook, so the loop pauses at your next prompt.
+
 **Codex** runs the factory as hooks (one Node.js script):
 
 - Codex has no custom slash commands. You type the commands as skills
@@ -241,7 +285,7 @@ the next phase.
 - Interrupting a turn pauses the loop. There is no context reset between items;
   Codex compacts on its own when it needs to.
 
-What OpenCode and Codex leave out: the band, dashboard, status line and themes;
+What OpenCode, Codex and the Claude Code hooks plugin leave out: the band, dashboard, status line and themes;
 the spend ledger and `budgetUsd`; `/factory`, `/factory-exit`, `/factory-costs`
 and `/factory-dashboard`; the issue watcher and the triage and next-phase
 interviews. To plan the next phase there, run `/factory-design` again. A plan

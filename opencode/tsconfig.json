@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["./*.ts", "../core/*.ts", "../codex/*.ts", "../hooks/lib.ts", "../types/index.d.ts"]
+  "include": ["./*.ts", "../core/*.ts", "../codex/*.ts", "../claude/*.ts", "../hooks/lib.ts", "../types/index.d.ts"]
 }
